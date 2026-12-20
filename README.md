@@ -38,7 +38,24 @@ The server controls the stored role. New operator accounts start with verificati
 
 For real email delivery, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `EMAIL_FROM`, and the provider's `SMTP_USER` and `SMTP_PASSWORD` in the ignored server `.env`. Port 587 uses STARTTLS and port 465 uses implicit TLS when `SMTP_SECURE=true`. Set `AUTH_PUBLIC_URL` to the reachable frontend origin (which must also be trusted through `CLIENT_URL` or `CLIENT_ORIGINS`). Verification links expire after one hour and reset links after 30 minutes.
 
-With SMTP configured, verification emails are sent automatically on registration. Login continues to work for unverified accounts while the frontend account screens are being integrated. After those screens and delivery are ready, `AUTH_REQUIRE_EMAIL_VERIFICATION=true` requires verification before new sessions are issued. Without SMTP, ordinary sign-in and profile access still work; email delivery endpoints remain disabled.
+With SMTP configured, verification emails are sent automatically on registration. The frontend account screens support resending verification emails, changing an email address and recovering a password. After real email delivery is configured and tested, `AUTH_REQUIRE_EMAIL_VERIFICATION=true` requires verification before new sessions are issued. Without SMTP, ordinary sign-in and profile access still work; email delivery endpoints remain disabled.
+
+## Business data models
+
+The server initializes six business collections with strict MongoDB document validation and named indexes before accepting requests. Authentication collections continue to be managed by Better Auth.
+
+| Collection | Purpose and key indexes |
+| --- | --- |
+| `crops` | Canonical crop catalog with unique slugs, category and publication status |
+| `operator_profiles` | One farm profile per Better Auth user, with district and application review state |
+| `harvest_batches` | Operator-owned harvests with unique listing slugs, inventory, harvest dates and marketplace filters |
+| `orders` | Unique order numbers, buyer and operator ownership, fulfillment and reservation details |
+| `payments` | Multiple payment attempts per order with unique provider references |
+| `refunds` | Refund records with unique references and status |
+
+Better Auth user references are stored as strings. Business document references use MongoDB ObjectIds. Dates are BSON dates, quantities are integer grams and money is integer paisa (BDT). The validators reject missing or unexpected fields, unsupported statuses, invalid types, and batch inventory above its total quantity. Order delivery requires an address. Optional provider transaction IDs use partial unique indexes so multiple pending attempts without an ID do not conflict.
+
+Database validation establishes document structure; the later business APIs will implement authenticated ownership, reference lookups, reservation transactions, order transitions and payment amount verification. Existing business collections must have the expected validators. Validator changes require a deliberate migration and are never silently applied at startup. No sample business records are inserted automatically.
 
 ## JWT and role access
 
@@ -58,3 +75,5 @@ Payments will use SSLCommerz first, with Stripe as the fallback if SSLCommerz ca
 ## Tests
 
 `npm test` runs the local tests. To exercise authentication and account recovery against the configured MongoDB database, set `RUN_AUTH_INTEGRATION_TESTS=1` before running the tests. Integration tests capture email messages within the test process, create uniquely named temporary accounts and remove only their own records.
+
+Set `RUN_DOMAIN_INTEGRATION_TESTS=1` to verify the business collection validators and unique indexes with temporary fixtures that are removed after the test.
