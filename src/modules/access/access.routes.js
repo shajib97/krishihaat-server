@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
+import { createAdminCropRouter } from "../crops/crop.routes.js";
 
 function permissionsFor({ role, operatorVerified }) {
   const permissions = ["profile:read-own", "profile:update-own"];
@@ -64,6 +65,7 @@ export function createAccessRouter({ auth, db }) {
 
   const admin = Router();
   admin.get("/access", accessResponse);
+  admin.use("/crops", createAdminCropRouter({ db }));
   router.use("/admin", authenticate, requireRole("admin"), admin);
 
   return router;

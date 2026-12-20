@@ -8,6 +8,7 @@ export const COLLECTIONS = Object.freeze({
 });
 
 export const cropCategories = Object.freeze(["Vegetables", "Fruits", "Grains & pulses"]);
+export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
 export const paymentProviders = Object.freeze(["sslcommerz", "stripe"]);
 
 const date = { bsonType: "date" };
@@ -48,7 +49,7 @@ const cropSchema = documentSchema(
     category: { enum: cropCategories },
     description: text(3000),
     imageUrl: { bsonType: "string", maxLength: 2048, pattern: "^(?:https://|/[^/])\\S+$" },
-    status: { enum: ["draft", "active", "archived"] },
+    status: { enum: cropStatuses },
   },
 );
 

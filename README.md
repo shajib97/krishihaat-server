@@ -57,6 +57,20 @@ Better Auth user references are stored as strings. Business document references 
 
 Database validation establishes document structure; the later business APIs will implement authenticated ownership, reference lookups, reservation transactions, order transitions and payment amount verification. Existing business collections must have the expected validators. Validator changes require a deliberate migration and are never silently applied at startup. No sample business records are inserted automatically.
 
+## Admin crop catalog
+
+All routes below require an active administrator JWT.
+
+| Method and path | Action |
+| --- | --- |
+| `GET /api/admin/crops` | List crops with optional `q`, `category`, `status`, `page` and `limit` filters. Returns pagination, status totals and each crop's real batch count. |
+| `GET /api/admin/crops/:id` | Read a crop and its batch count. |
+| `POST /api/admin/crops` | Create a crop, defaulting to draft status. |
+| `PATCH /api/admin/crops/:id` | Update only the provided crop fields. |
+| `DELETE /api/admin/crops/:id` | Archive the crop while preserving harvest and order references. Repeated requests are safe. |
+
+Create requests require `name`, `category` (use one of the marketplace categories), and `description`. A lowercase hyphen-separated `slug` is generated from the name if omitted; provide a slug explicitly when a name cannot be converted. Optional `status` values are `draft`, `active`, and `archived`. Optional `imageUrl` accepts HTTPS URLs or local asset paths. Set it to `null` or an empty string to remove it. Names can be edited without changing their existing slugs; duplicate slugs return HTTP 409. Archived crops can be restored by updating their status. List search matches literal text in names and slugs, with a maximum page size of 50.
+
 ## JWT and role access
 
 Protected API requests use the HTTP header `Authorization: Bearer <token>`. Better Auth signs a five-minute JWT using its MongoDB-backed encrypted signing keys. The API verifies the signature, issuer, audience, expiry, active session and current account role. Tokens are invalid immediately after logout, session removal or a change in role/verification.
@@ -77,3 +91,5 @@ Payments will use SSLCommerz first, with Stripe as the fallback if SSLCommerz ca
 `npm test` runs the local tests. To exercise authentication and account recovery against the configured MongoDB database, set `RUN_AUTH_INTEGRATION_TESTS=1` before running the tests. Integration tests capture email messages within the test process, create uniquely named temporary accounts and remove only their own records.
 
 Set `RUN_DOMAIN_INTEGRATION_TESTS=1` to verify the business collection validators and unique indexes with temporary fixtures that are removed after the test.
+
+Set `RUN_CROP_INTEGRATION_TESTS=1` to exercise the admin crop APIs, authorization, search, pagination and archive/restore behavior. The test removes its uniquely named temporary accounts and records.
