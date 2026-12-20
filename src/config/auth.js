@@ -1,5 +1,7 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import { jwt } from "better-auth/plugins";
+import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "./jwt.js";
 
 export function createAuth({ client, db, config }) {
   const allowedHosts = [
@@ -25,6 +27,27 @@ export function createAuth({ client, db, config }) {
       maxPasswordLength: 128,
       autoSignIn: true,
     },
+    plugins: [
+      jwt({
+        disableSettingJwtHeader: true,
+        jwks: {
+          keyPairConfig: { alg: "EdDSA", crv: "Ed25519" },
+          rotationInterval: 30 * 24 * 60 * 60,
+          gracePeriod: 24 * 60 * 60,
+        },
+        jwt: {
+          issuer: JWT_ISSUER,
+          audience: JWT_AUDIENCE,
+          expirationTime: JWT_LIFETIME_SECONDS + "s",
+          definePayload: ({ user, session }) => ({
+            tokenUse: JWT_TOKEN_USE,
+            sid: session.id,
+            role: user.role,
+            operatorVerified: user.operatorVerified === true,
+          }),
+        },
+      }),
+    ],
     rateLimit: { enabled: true },
     advanced: { trustedProxyHeaders: config.trustProxy, ipAddress: { ipAddressHeaders: ["x-krishi-client-ip"] } },
     user: {

@@ -10,7 +10,7 @@ try {
   const database = await connectDatabase(config);
   client = database.client;
   const auth = createAuth({ ...database, config });
-  const app = createApp({ auth, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy });
+  const app = createApp({ auth, db: database.db, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy });
 
   const server = app.listen(config.port, config.host, () => {
     console.log("MongoDB connected; KrishiHaat API listening on port " + config.port);

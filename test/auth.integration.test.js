@@ -8,14 +8,15 @@ import { createApp } from "../src/app.js";
 import { createAuth } from "../src/config/auth.js";
 import { connectDatabase } from "../src/config/database.js";
 import { readConfig } from "../src/config/env.js";
+import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "../src/config/jwt.js";
 
-test("email registration, role restrictions, login, session and logout", {
+test("email authentication, JWT claims, role access and session revocation", {
   skip: process.env.RUN_AUTH_INTEGRATION_TESTS !== "1",
 }, async () => {
   const config = readConfig();
   const { client, db } = await connectDatabase(config);
   const auth = createAuth({ client, db, config });
-  const app = createApp({ auth, trustedOrigins: config.trustedOrigins });
+  const app = createApp({ auth, db, trustedOrigins: config.trustedOrigins });
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
@@ -26,10 +27,11 @@ test("email registration, role restrictions, login, session and logout", {
   const injectedEmail = "krishi-test-injected-" + suffix + "@example.com";
   const password = "Test!" + randomUUID();
 
-  async function request(path, body, cookie) {
+  async function request(path, body, cookie, token) {
     const headers = { Origin: config.clientUrl };
     if (body) headers["Content-Type"] = "application/json";
     if (cookie) headers.Cookie = cookie;
+    if (token) headers.Authorization = "Bearer " + token;
     const response = await fetch(base + path, {
       method: body ? "POST" : "GET",
       headers,
@@ -40,6 +42,17 @@ test("email registration, role restrictions, login, session and logout", {
       body: await response.json(),
       cookie: response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; "),
     };
+  }
+
+  async function issueToken(cookie) {
+    const response = await request("/api/auth/token", null, cookie);
+    assert.equal(response.status, 200, "Session should issue an access token");
+    assert.equal(typeof response.body.token, "string");
+    return response.body.token;
+  }
+
+  function readClaims(token) {
+    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
   }
 
   try {
@@ -85,9 +98,76 @@ test("email registration, role restrictions, login, session and logout", {
     assert.equal(afterUpdate.body.user.role, "buyer");
     assert.equal(afterUpdate.body.user.operatorVerified, false);
 
+    assert.equal((await request("/api/auth/token")).status, 401);
+    assert.equal((await request("/api/account")).status, 401);
+    assert.equal((await request("/api/account", null, signedIn.cookie)).status, 401);
+
+    const buyerToken = await issueToken(signedIn.cookie);
+    const claims = readClaims(buyerToken);
+    assert.equal(claims.iss, JWT_ISSUER);
+    assert.equal(claims.aud, JWT_AUDIENCE);
+    assert.equal(claims.tokenUse, JWT_TOKEN_USE);
+    assert.equal(claims.role, "buyer");
+    assert.equal(claims.exp - claims.iat, JWT_LIFETIME_SECONDS);
+    assert.ok(claims.sid && claims.sub);
+    assert.equal(claims.email, undefined);
+    assert.equal(claims.password, undefined);
+
+    const keys = await request("/api/auth/jwks");
+    assert.equal(keys.status, 200);
+    assert.ok(keys.body.keys.length > 0);
+    assert.ok(keys.body.keys.every((key) => key.kid && !key.d && !key.privateKey));
+
+    const account = await request("/api/account", null, null, buyerToken);
+    assert.equal(account.status, 200);
+    assert.equal(account.body.user.email, buyerEmail);
+    assert.equal((await request("/api/buyer/access", null, null, buyerToken)).status, 200);
+    assert.equal((await request("/api/operator/access", null, null, buyerToken)).status, 403);
+    assert.equal((await request("/api/admin/access", null, null, buyerToken)).status, 403);
+
+    const parts = buyerToken.split(".");
+    parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+    assert.equal((await request("/api/account", null, null, parts.join("."))).status, 401);
+    assert.equal((await request("/api/account", null, null, "invalid.token")).status, 401);
+
+    const expired = await auth.api.signJWT({ body: { payload: {
+      ...claims, iat: Math.floor(Date.now() / 1000) - 301, exp: Math.floor(Date.now() / 1000) - 1,
+    } } });
+    assert.equal((await request("/api/account", null, null, expired.token)).status, 401);
+    const wrongAudience = await auth.api.signJWT({ body: { payload: { ...claims, aud: "other-api" } } });
+    assert.equal((await request("/api/account", null, null, wrongAudience.token)).status, 401);
+    const wrongIssuer = await auth.api.signJWT({ body: { payload: { ...claims, iss: "other-issuer" } } });
+    assert.equal((await request("/api/account", null, null, wrongIssuer.token)).status, 401);
+
+    const operatorToken = await issueToken(operator.cookie);
+    const operatorAccess = await request("/api/operator/access", null, null, operatorToken);
+    assert.equal(operatorAccess.status, 200);
+    assert.equal(operatorAccess.body.operatorVerified, false);
+    assert.ok(!operatorAccess.body.permissions.includes("harvest:manage-own"));
+    assert.equal((await request("/api/operator/verified-access", null, null, operatorToken)).status, 403);
+    assert.equal((await request("/api/admin/access", null, null, operatorToken)).status, 403);
+
+    // Only the unique test operator is changed to verify fresh claims and the verified-role guard.
+    await db.collection("user").updateOne({ email: operatorEmail }, { $set: { operatorVerified: true } });
+    assert.equal((await request("/api/operator/access", null, null, operatorToken)).status, 401);
+    const verifiedToken = await issueToken(operator.cookie);
+    const verifiedAccess = await request("/api/operator/verified-access", null, null, verifiedToken);
+    assert.equal(verifiedAccess.status, 200);
+    assert.ok(verifiedAccess.body.permissions.includes("harvest:manage-own"));
+
+    // A test account is promoted directly in MongoDB; no public admin registration is added.
+    await db.collection("user").updateOne({ email: buyerEmail }, { $set: { role: "admin" } });
+    assert.equal((await request("/api/buyer/access", null, null, buyerToken)).status, 401);
+    const adminToken = await issueToken(signedIn.cookie);
+    const adminAccess = await request("/api/admin/access", null, null, adminToken);
+    assert.equal(adminAccess.status, 200);
+    assert.ok(adminAccess.body.permissions.includes("crop:manage"));
+    assert.equal((await request("/api/buyer/access", null, null, adminToken)).status, 403);
+
     const logout = await request("/api/auth/sign-out", {}, signedIn.cookie);
     assert.equal(logout.status, 200);
     assert.equal((await request("/api/me", null, signedIn.cookie)).status, 401);
+    assert.equal((await request("/api/account", null, null, adminToken)).status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     // Delete only accounts created using the unique test-run email addresses.

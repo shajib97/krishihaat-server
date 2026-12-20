@@ -1,9 +1,11 @@
 import express from "express";
 import cors from "cors";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
+import { createAccessRouter } from "./modules/access/access.routes.js";
 
 export function createApp({
   auth,
+  db,
   trustedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"],
   trustProxy = false,
 } = {}) {
@@ -22,6 +24,7 @@ export function createApp({
     app.all("/api/auth/{*splat}", (req, res) => {
       // Express resolves the IP using the configured, trusted proxy boundary.
       req.headers["x-krishi-client-ip"] = req.ip || req.socket.remoteAddress || "";
+      res.set("Cache-Control", "no-store");
       return handleAuth(req, res);
     });
   } else {
@@ -45,6 +48,10 @@ export function createApp({
     if (!session) return res.status(401).json({ success: false, message: "Authentication required" });
     return res.json({ success: true, user: session.user });
   });
+
+  if (auth && db) {
+    app.use("/api", createAccessRouter({ auth, db }));
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ success: false, message: "Route not found" });
