@@ -13,9 +13,10 @@ import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from ".
 test("email authentication, JWT claims, role access and session revocation", {
   skip: process.env.RUN_AUTH_INTEGRATION_TESTS !== "1",
 }, async () => {
-  const config = readConfig();
+  const configured = readConfig();
+  const config = { ...configured, email: { ...configured.email, requireVerification: false } };
   const { client, db } = await connectDatabase(config);
-  const auth = createAuth({ client, db, config });
+  const auth = createAuth({ client, db, config, sendEmail: null });
   const app = createApp({ auth, db, trustedOrigins: config.trustedOrigins });
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -27,13 +28,13 @@ test("email authentication, JWT claims, role access and session revocation", {
   const injectedEmail = "krishi-test-injected-" + suffix + "@example.com";
   const password = "Test!" + randomUUID();
 
-  async function request(path, body, cookie, token) {
+  async function request(path, body, cookie, token, method = body ? "POST" : "GET") {
     const headers = { Origin: config.clientUrl };
     if (body) headers["Content-Type"] = "application/json";
     if (cookie) headers.Cookie = cookie;
     if (token) headers.Authorization = "Bearer " + token;
     const response = await fetch(base + path, {
-      method: body ? "POST" : "GET",
+      method,
       headers,
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
@@ -121,6 +122,16 @@ test("email authentication, JWT claims, role access and session revocation", {
     const account = await request("/api/account", null, null, buyerToken);
     assert.equal(account.status, 200);
     assert.equal(account.body.user.email, buyerEmail);
+    assert.equal(account.body.user.emailVerified, false);
+    const updated = await request("/api/account", { name: "  Updated buyer  " }, null, buyerToken, "PATCH");
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.user.name, "Updated buyer");
+    assert.equal(updated.body.user.email, buyerEmail);
+    assert.equal((await request("/api/account", { name: "Invalid", role: "admin" }, null, buyerToken, "PATCH")).status, 400);
+    assert.equal((await request("/api/account", { name: "   " }, null, buyerToken, "PATCH")).status, 400);
+    assert.equal((await request("/api/account", { name: "Forbidden" }, null, null, "PATCH")).status, 401);
+    assert.equal((await request("/api/account", null, null, buyerToken)).body.user.name, "Updated buyer");
+    assert.equal((await request("/api/auth/update-user", { name: "   " }, signedIn.cookie)).status, 400);
     assert.equal((await request("/api/buyer/access", null, null, buyerToken)).status, 200);
     assert.equal((await request("/api/operator/access", null, null, buyerToken)).status, 403);
     assert.equal((await request("/api/admin/access", null, null, buyerToken)).status, 403);

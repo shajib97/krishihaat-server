@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
+import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 
 function permissionsFor({ role, operatorVerified }) {
-  const permissions = ["profile:read-own"];
+  const permissions = ["profile:read-own", "profile:update-own"];
   if (role === "buyer") {
     permissions.push("preorder:create", "order:read-own");
   } else if (role === "operator") {
@@ -30,6 +31,25 @@ export function createAccessRouter({ auth, db }) {
 
   router.get("/account", authenticate, (req, res) => {
     res.json({ success: true, user: req.auth.user });
+  });
+  router.patch("/account", authenticate, async (req, res) => {
+    const body = req.body;
+    const name = normalizeDisplayName(body?.name);
+    if (!name || Object.keys(body).length !== 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide only a valid name of up to 100 characters.",
+      });
+    }
+    const user = await db.collection("user").findOneAndUpdate(
+      { _id: req.auth.userId },
+      { $set: { name, updatedAt: new Date() } },
+      { projection: accountProjection, returnDocument: "after" },
+    );
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Account not found" });
+    }
+    return res.json({ success: true, user: toAccountUser(user) });
   });
 
   // All business routes mounted inside these routers will inherit their role guard.

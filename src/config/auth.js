@@ -1,9 +1,19 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
+import { APIError } from "better-auth/api";
 import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "./jwt.js";
+import { createAuthEmailCallbacks, createEmailSender } from "./email.js";
+import { normalizeDisplayName } from "../modules/account/account.js";
 
-export function createAuth({ client, db, config }) {
+function validatedName(value) {
+  const name = normalizeDisplayName(value);
+  if (!name) throw new APIError("BAD_REQUEST", { message: "Enter a valid name of up to 100 characters." });
+  return name;
+}
+
+export function createAuth({ client, db, config, sendEmail = createEmailSender(config.email) }) {
+  const email = sendEmail ? createAuthEmailCallbacks(sendEmail, config.email?.publicUrl || config.clientUrl) : null;
   const allowedHosts = [
     ...config.trustedOrigins.map((origin) => new URL(origin).host),
     "localhost:" + config.port,
@@ -26,7 +36,20 @@ export function createAuth({ client, db, config }) {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
+      requireEmailVerification: config.email?.requireVerification === true,
+      ...(email ? { sendResetPassword: email.sendResetPassword } : {}),
+      resetPasswordTokenExpiresIn: 30 * 60,
+      revokeSessionsOnPasswordReset: true,
     },
+    ...(email ? {
+      emailVerification: {
+        sendVerificationEmail: email.sendVerificationEmail,
+        sendOnSignUp: true,
+        sendOnSignIn: config.email?.requireVerification === true,
+        expiresIn: 60 * 60,
+        autoSignInAfterVerification: false,
+      },
+    } : {}),
     plugins: [
       jwt({
         disableSettingJwtHeader: true,
@@ -49,8 +72,23 @@ export function createAuth({ client, db, config }) {
       }),
     ],
     rateLimit: { enabled: true },
-    advanced: { trustedProxyHeaders: config.trustProxy, ipAddress: { ipAddressHeaders: ["x-krishi-client-ip"] } },
+    advanced: {
+      trustedProxyHeaders: config.trustProxy,
+      ipAddress: { ipAddressHeaders: ["x-krishi-client-ip"] },
+      backgroundTasks: {
+        handler: (task) => {
+          void task.catch(() => console.error("An authentication background task failed."));
+        },
+      },
+    },
     user: {
+      ...(email ? {
+        changeEmail: {
+          enabled: true,
+          updateEmailWithoutVerification: false,
+          sendChangeEmailConfirmation: email.sendChangeEmailConfirmation,
+        },
+      } : {}),
       additionalFields: {
         requestedRole: {
           type: ["buyer", "operator"],
@@ -77,10 +115,16 @@ export function createAuth({ client, db, config }) {
           before: async (user) => ({
             data: {
               ...user,
+              name: validatedName(user.name),
               role: user.requestedRole === "operator" ? "operator" : "buyer",
               operatorVerified: false,
             },
           }),
+        },
+        update: {
+          before: async (user) => {
+            if (user.name !== undefined) return { data: { ...user, name: validatedName(user.name) } };
+          },
         },
       },
     },

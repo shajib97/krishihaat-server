@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { isRole, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "../config/jwt.js";
+import { accountProjection, toAccountUser } from "../modules/account/account.js";
 
 function unauthorized(res, message = "A valid access token is required") {
   res.set("WWW-Authenticate", "Bearer");
@@ -45,7 +46,7 @@ export function createJwtAuthenticator({ auth, db }) {
       }, { projection: { _id: 1 } }),
       db.collection("user").findOne({
         _id: { $in: databaseIds(payload.sub) },
-      }, { projection: { name: 1, email: 1, role: 1, operatorVerified: 1 } }),
+      }, { projection: accountProjection }),
     ]);
 
     if (!session || !user || !isRole(user.role)) {
@@ -59,13 +60,8 @@ export function createJwtAuthenticator({ auth, db }) {
 
     req.auth = {
       sessionId: payload.sid,
-      user: {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        operatorVerified,
-      },
+      userId: user._id,
+      user: toAccountUser(user),
     };
 
     next();
