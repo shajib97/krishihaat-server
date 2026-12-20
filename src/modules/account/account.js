@@ -1,3 +1,9 @@
+import { ObjectId } from "mongodb";
+
+export function databaseIds(id) {
+  return ObjectId.isValid(id) ? [id, new ObjectId(id)] : [id];
+}
+
 export const accountProjection = {
   name: 1,
   email: 1,

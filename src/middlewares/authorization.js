@@ -1,6 +1,5 @@
-import { ObjectId } from "mongodb";
 import { isRole, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "../config/jwt.js";
-import { accountProjection, toAccountUser } from "../modules/account/account.js";
+import { accountProjection, databaseIds, toAccountUser } from "../modules/account/account.js";
 
 function unauthorized(res, message = "A valid access token is required") {
   res.set("WWW-Authenticate", "Bearer");
@@ -9,10 +8,6 @@ function unauthorized(res, message = "A valid access token is required") {
 
 function forbidden(res, message) {
   return res.status(403).json({ success: false, message });
-}
-
-function databaseIds(id) {
-  return ObjectId.isValid(id) ? [id, new ObjectId(id)] : [id];
 }
 
 function validClaims(payload) {

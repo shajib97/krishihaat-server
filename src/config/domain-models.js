@@ -9,6 +9,7 @@ export const COLLECTIONS = Object.freeze({
 
 export const cropCategories = Object.freeze(["Vegetables", "Fruits", "Grains & pulses"]);
 export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
+export const operatorStatuses = Object.freeze(["pending", "verified", "rejected"]);
 export const paymentProviders = Object.freeze(["sslcommerz", "stripe"]);
 
 const date = { bsonType: "date" };
@@ -62,7 +63,7 @@ const operatorSchema = documentSchema(
     contactPhone: text(32),
     address: text(500),
     description: text(2000),
-    status: { enum: ["pending", "verified", "rejected"] },
+    status: { enum: operatorStatuses },
     reviewedBy: accountId,
     reviewedAt: date,
     reviewNote: text(1000),

@@ -2,13 +2,14 @@ import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
+import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
 function permissionsFor({ role, operatorVerified }) {
   const permissions = ["profile:read-own", "profile:update-own"];
   if (role === "buyer") {
     permissions.push("preorder:create", "order:read-own");
   } else if (role === "operator") {
-    permissions.push("operator:read-own");
+    permissions.push("operator:read-own", "operator:apply");
     if (operatorVerified) permissions.push("harvest:manage-own", "order:fulfill-own");
   } else if (role === "admin") {
     permissions.push("crop:manage", "operator:verify", "order:read-all", "analytics:read");
@@ -61,11 +62,13 @@ export function createAccessRouter({ auth, db }) {
   const operator = Router();
   operator.get("/access", accessResponse);
   operator.get("/verified-access", requireVerifiedOperator, accessResponse);
+  operator.use("/application", createOperatorApplicationRouter({ db }));
   router.use("/operator", authenticate, requireRole("operator"), operator);
 
   const admin = Router();
   admin.get("/access", accessResponse);
   admin.use("/crops", createAdminCropRouter({ db }));
+  admin.use("/operators", createAdminOperatorRouter({ db }));
   router.use("/admin", authenticate, requireRole("admin"), admin);
 
   return router;

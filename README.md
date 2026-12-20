@@ -71,6 +71,23 @@ All routes below require an active administrator JWT.
 
 Create requests require `name`, `category` (use one of the marketplace categories), and `description`. A lowercase hyphen-separated `slug` is generated from the name if omitted; provide a slug explicitly when a name cannot be converted. Optional `status` values are `draft`, `active`, and `archived`. Optional `imageUrl` accepts HTTPS URLs or local asset paths. Set it to `null` or an empty string to remove it. Names can be edited without changing their existing slugs; duplicate slugs return HTTP 409. Archived crops can be restored by updating their status. List search matches literal text in names and slugs, with a maximum page size of 50.
 
+## Farm operator applications and review
+
+Farm operators can submit and manage their own application using their Bearer JWT. Administrators have separate review endpoints.
+
+| Method and path | Action |
+| --- | --- |
+| `GET /api/operator/application` | Read the signed-in operator's application, or `null` if it has not been submitted. |
+| `POST /api/operator/application` | Submit a new farm application for review. |
+| `PATCH /api/operator/application` | Update a pending or rejected application and return it to pending review. |
+| `GET /api/admin/operators` | Browse applications with `q`, `status`, `district`, `page` and `limit` filters, pagination and status totals. |
+| `GET /api/admin/operators/:id` | Read an application and the linked operator's account details. |
+| `PATCH /api/admin/operators/:id/review` | Verify, reject or reopen the application. |
+
+Applications require `farmName` and `district`. Optional `contactPhone`, `address` and `description` can be changed or cleared with `null`. Application ownership comes from the authenticated account. Verified applications are read-only for operators until an administrator reopens them.
+
+Review requests contain `status` (`verified`, `rejected`, or `pending`), `expectedUpdatedAt` (the application's most recent ISO timestamp), and `reviewNote` (required for rejected or reopened applications). An outdated review returns HTTP 409. MongoDB transactions synchronize the review decision and the account's verification flag, so an approval or revocation cannot be partially applied. Application writes require transaction-capable MongoDB. Existing JWTs with outdated verification claims stop working immediately; clients can request a fresh token.
+
 ## JWT and role access
 
 Protected API requests use the HTTP header `Authorization: Bearer <token>`. Better Auth signs a five-minute JWT using its MongoDB-backed encrypted signing keys. The API verifies the signature, issuer, audience, expiry, active session and current account role. Tokens are invalid immediately after logout, session removal or a change in role/verification.
@@ -93,3 +110,5 @@ Payments will use SSLCommerz first, with Stripe as the fallback if SSLCommerz ca
 Set `RUN_DOMAIN_INTEGRATION_TESTS=1` to verify the business collection validators and unique indexes with temporary fixtures that are removed after the test.
 
 Set `RUN_CROP_INTEGRATION_TESTS=1` to exercise the admin crop APIs, authorization, search, pagination and archive/restore behavior. The test removes its uniquely named temporary accounts and records.
+
+Set `RUN_OPERATOR_INTEGRATION_TESTS=1` to verify application ownership, review decisions, concurrent review conflicts and JWT verification-claim revocation. The test removes its temporary users and applications.
