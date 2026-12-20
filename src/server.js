@@ -1,8 +1,38 @@
 import "dotenv/config";
-import app from "./app.js";
+import { createApp } from "./app.js";
+import { createAuth } from "./config/auth.js";
+import { connectDatabase } from "./config/database.js";
+import { ConfigurationError, readConfig } from "./config/env.js";
 
-const port = Number(process.env.PORT || 5000);
+let client;
+try {
+  const config = readConfig();
+  const database = await connectDatabase(config);
+  client = database.client;
+  const auth = createAuth({ ...database, config });
+  const app = createApp({ auth, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy });
 
-app.listen(port, () => {
-  console.log(`KrishiHaat API running on port ${port}`);
-});
+  const server = app.listen(config.port, config.host, () => {
+    console.log("MongoDB connected; KrishiHaat API listening on port " + config.port);
+  });
+
+  server.on("error", async (error) => {
+    console.error("Unable to start the API:", error.code || error.name);
+    await client.close();
+    process.exitCode = 1;
+  });
+
+  function shutdown() {
+    server.close(async () => {
+      await client.close();
+      process.exitCode = 0;
+    });
+  }
+
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+} catch (error) {
+  if (client) await client.close();
+  console.error("Server startup failed:", error instanceof ConfigurationError ? error.message : error.code || error.name);
+  process.exitCode = 1;
+}
