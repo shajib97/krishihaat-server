@@ -10,6 +10,7 @@ export const COLLECTIONS = Object.freeze({
 export const cropCategories = Object.freeze(["Vegetables", "Fruits", "Grains & pulses"]);
 export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
 export const operatorStatuses = Object.freeze(["pending", "verified", "rejected"]);
+export const batchStatuses = Object.freeze(["draft", "open", "closed", "harvested", "cancelled"]);
 export const paymentProviders = Object.freeze(["sslcommerz", "stripe"]);
 
 const date = { bsonType: "date" };
@@ -82,7 +83,7 @@ const batchSchema = documentSchema(
     availableQuantityGrams: integer(),
     priceMinorPerKg: integer(1),
     currency,
-    status: { enum: ["draft", "open", "closed", "harvested", "cancelled"] },
+    status: { enum: batchStatuses },
     description: text(2000),
   },
 );

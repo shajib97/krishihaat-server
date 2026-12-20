@@ -88,6 +88,22 @@ Applications require `farmName` and `district`. Optional `contactPhone`, `addres
 
 Review requests contain `status` (`verified`, `rejected`, or `pending`), `expectedUpdatedAt` (the application's most recent ISO timestamp), and `reviewNote` (required for rejected or reopened applications). An outdated review returns HTTP 409. MongoDB transactions synchronize the review decision and the account's verification flag, so an approval or revocation cannot be partially applied. Application writes require transaction-capable MongoDB. Existing JWTs with outdated verification claims stop working immediately; clients can request a fresh token.
 
+## Farm operator harvest batches
+
+These endpoints require a current verified farm operator JWT. Each operator can access only their own harvests.
+
+| Method and path | Action |
+| --- | --- |
+| `GET /api/operator/batches/crops` | List active catalog crop choices with optional `q`, `page`, and `limit`. |
+| `GET /api/operator/batches` | List owned batches with optional `q`, `status`, `cropId`, `page`, and `limit`; returns status totals and pagination. |
+| `GET /api/operator/batches/:id` | Read an owned batch and linked crop. |
+| `POST /api/operator/batches` | Create an owned draft or open listing for an active crop. |
+| `PATCH /api/operator/batches/:id` | Update an owned batch using its current `expectedUpdatedAt` ISO timestamp. |
+
+New batches require `cropId`, `expectedHarvestAt` (an ISO date), `totalQuantityGrams` and `priceMinorPerKg` (positive safe integers). Optional `description` can be cleared with `null`. The server assigns the listing slug, operator, verified farm district, BDT currency and initial available quantity. Status defaults to draft. A stale edit returns HTTP 409.
+
+Draft batches can open or cancel. Open batches can close, mark harvested or cancel, and closed batches can reopen, mark harvested or cancel. Harvested and cancelled batches are terminal. Opening requires an active crop and an expected harvest date that has not passed in Bangladesh. Only draft batches may change crop. Crop, price and harvest date changes are blocked once reservations or orders exist. Inventory edits preserve the quantity already reserved, and cancellations require existing reservations and active orders to be resolved. Transactional writes prevent conflicting edits from overwriting one another.
+
 ## JWT and role access
 
 Protected API requests use the HTTP header `Authorization: Bearer <token>`. Better Auth signs a five-minute JWT using its MongoDB-backed encrypted signing keys. The API verifies the signature, issuer, audience, expiry, active session and current account role. Tokens are invalid immediately after logout, session removal or a change in role/verification.
@@ -99,7 +115,7 @@ Protected API requests use the HTTP header `Authorization: Bearer <token>`. Bett
 
 A missing, invalid, expired, revoked or stale token returns HTTP 401. A valid token without the required role or operator verification returns HTTP 403. The route groups in `src/modules/access/access.routes.js` share reusable authorization middleware so later crop, harvest and order routes can inherit the appropriate guard.
 
-These endpoints report account permissions. Business actions are implemented in the following phases; administrator accounts remain server-provisioned.
+These endpoints report account permissions. Administrator accounts remain server-provisioned.
 
 Payments will use SSLCommerz first, with Stripe as the fallback if SSLCommerz cannot be integrated.
 
@@ -112,3 +128,5 @@ Set `RUN_DOMAIN_INTEGRATION_TESTS=1` to verify the business collection validator
 Set `RUN_CROP_INTEGRATION_TESTS=1` to exercise the admin crop APIs, authorization, search, pagination and archive/restore behavior. The test removes its uniquely named temporary accounts and records.
 
 Set `RUN_OPERATOR_INTEGRATION_TESTS=1` to verify application ownership, review decisions, concurrent review conflicts and JWT verification-claim revocation. The test removes its temporary users and applications.
+
+Set `RUN_BATCH_INTEGRATION_TESTS=1` to exercise harvest ownership, crop selection, inventory invariants, status transitions and concurrent edit conflicts. The test removes its temporary users, profiles, crops and batches.

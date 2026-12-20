@@ -2,6 +2,7 @@ import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
+import { createOperatorBatchRouter } from "../batches/batch.routes.js";
 import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
 function permissionsFor({ role, operatorVerified }) {
@@ -63,6 +64,7 @@ export function createAccessRouter({ auth, db }) {
   operator.get("/access", accessResponse);
   operator.get("/verified-access", requireVerifiedOperator, accessResponse);
   operator.use("/application", createOperatorApplicationRouter({ db }));
+  operator.use("/batches", requireVerifiedOperator, createOperatorBatchRouter({ db }));
   router.use("/operator", authenticate, requireRole("operator"), operator);
 
   const admin = Router();
