@@ -12,6 +12,7 @@ export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
 export const operatorStatuses = Object.freeze(["pending", "verified", "rejected"]);
 export const batchStatuses = Object.freeze(["draft", "open", "closed", "harvested", "cancelled"]);
 export const paymentProviders = Object.freeze(["sslcommerz", "stripe"]);
+export const orderStatuses = Object.freeze(["pending_payment", "confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery", "completed", "cancellation_requested", "cancelled", "expired"]);
 
 const date = { bsonType: "date" };
 const objectId = { bsonType: "objectId" };
@@ -119,7 +120,7 @@ const orderSchema = documentSchema(
     totalMinor: integer(1),
     currency,
     fulfillment: fulfillmentSchema,
-    status: { enum: ["pending_payment", "confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery", "completed", "cancellation_requested", "cancelled", "expired"] },
+    status: { enum: orderStatuses },
     expiresAt: date,
     cancellationReason: text(500),
   },

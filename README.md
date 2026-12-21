@@ -118,6 +118,20 @@ Harvest listings require open status, positive available stock, an upcoming or c
 
 Use `q` to search literal crop, farm or district text, `category`, `district`, `cropId`, `minPriceMinor` and `maxPriceMinor` for filters, and `sort` equal to `upcoming`, `low`, `high` or `newest`. Pages start at 1, with a default limit of 12 and maximum of 50. Responses use `Cache-Control: no-store` to reflect current publication and stock.
 
+## Buyer preorders and stock reservations
+
+Authenticated buyers can reserve a published harvest with a Bearer JWT.
+
+| Method and path | Action |
+| --- | --- |
+| `POST /api/buyer/orders` | Create a pending-payment preorder and reserve inventory. |
+| `GET /api/buyer/orders` | List the current buyer's own orders with optional `status`, `page`, and `limit` filters. |
+| `GET /api/buyer/orders/:id` | Read one order owned by the signed-in buyer. |
+
+Order creation accepts a UUID `requestId`, `batchId`, positive integer `quantityGrams`, the displayed `expectedPriceMinorPerKg`, and `fulfillment` with `method` (`delivery` or `collection`), `contactName`, `contactPhone`, and `address` for delivery. The server reads the authoritative live harvest price, verifies publication and available stock, calculates the payable total in paisa with half-up rounding, and snapshots the crop, harvest date and fulfillment details. A different price or insufficient stock returns 409. Retrying a successful request with the same buyer and request ID returns the existing order; a different payload using that ID returns 409.
+
+A MongoDB transaction creates the order and decrements available grams together. Unpaid reservations expire after 15 minutes. The server sweeps pending expirations every 30 seconds and restores stock exactly once in a transaction. Buyer reads and new preorder requests also release relevant expired stock. The order starts in `pending_payment`; payment checkout and later fulfillment transitions will be implemented next.
+
 ## JWT and role access
 
 Protected API requests use the HTTP header `Authorization: Bearer <token>`. Better Auth signs a five-minute JWT using its MongoDB-backed encrypted signing keys. The API verifies the signature, issuer, audience, expiry, active session and current account role. Tokens are invalid immediately after logout, session removal or a change in role/verification.
@@ -146,3 +160,5 @@ Set `RUN_OPERATOR_INTEGRATION_TESTS=1` to verify application ownership, review d
 Set `RUN_BATCH_INTEGRATION_TESTS=1` to exercise harvest ownership, crop selection, inventory invariants, status transitions and concurrent edit conflicts. The test removes its temporary users, profiles, crops and batches.
 
 Set `RUN_MARKETPLACE_INTEGRATION_TESTS=1` to verify public listing eligibility, anonymous read access, privacy, sorting, pagination, filter validation and changes in publication or verification. The test removes its own temporary fixtures.
+
+Set `RUN_ORDER_INTEGRATION_TESTS=1` to test buyer ownership, exact monetary totals, retries, concurrent stock reservations, expiration and publication rules. The test removes its temporary records.

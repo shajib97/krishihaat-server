@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { createAuth } from "./config/auth.js";
 import { connectDatabase } from "./config/database.js";
 import { ConfigurationError, readConfig } from "./config/env.js";
+import { startReservationExpiry } from "./modules/orders/reservation-expiry.js";
 
 let client;
 try {
@@ -12,18 +13,22 @@ try {
   const auth = createAuth({ ...database, config });
   const app = createApp({ auth, db: database.db, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy });
 
+  const stopReservationExpiry = startReservationExpiry(database.db);
+
   const server = app.listen(config.port, config.host, () => {
     console.log("MongoDB connected; KrishiHaat API listening on port " + config.port);
   });
 
   server.on("error", async (error) => {
     console.error("Unable to start the API:", error.code || error.name);
+    await stopReservationExpiry();
     await client.close();
     process.exitCode = 1;
   });
 
   function shutdown() {
     server.close(async () => {
+      await stopReservationExpiry();
       await client.close();
       process.exitCode = 0;
     });

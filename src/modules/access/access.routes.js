@@ -3,6 +3,7 @@ import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "..
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
 import { createOperatorBatchRouter } from "../batches/batch.routes.js";
+import { createBuyerOrderRouter } from "../orders/order.routes.js";
 import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
 function permissionsFor({ role, operatorVerified }) {
@@ -58,6 +59,7 @@ export function createAccessRouter({ auth, db }) {
   // All business routes mounted inside these routers will inherit their role guard.
   const buyer = Router();
   buyer.get("/access", accessResponse);
+  buyer.use("/orders", createBuyerOrderRouter({ db }));
   router.use("/buyer", authenticate, requireRole("buyer"), buyer);
 
   const operator = Router();
