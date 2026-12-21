@@ -11,7 +11,7 @@ try {
   const database = await connectDatabase(config);
   client = database.client;
   const auth = createAuth({ ...database, config });
-  const app = createApp({ auth, db: database.db, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy, paymentConfig: config.payment });
+  const app = createApp({ auth, db: database.db, trustedOrigins: config.trustedOrigins, trustProxy: config.trustProxy, paymentConfig: config.payment, googleEnabled: Boolean(config.google) });
 
   const stopReservationExpiry = startReservationExpiry(database.db);
 

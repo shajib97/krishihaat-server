@@ -35,6 +35,15 @@ function readEmailConfig(env, trustedOrigins, clientUrl) {
   };
 }
 
+export function readGoogleConfig(env) {
+  const clientId = env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+  if (Boolean(clientId) !== Boolean(clientSecret)) {
+    throw new ConfigurationError("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured together.");
+  }
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
 export function readConfig(env = process.env) {
   const port = Number(env.PORT || 5000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -65,5 +74,6 @@ export function readConfig(env = process.env) {
     trustProxy: env.AUTH_TRUST_PROXY === "true",
     email: readEmailConfig(env, trustedOrigins, clientUrl),
     payment: readPaymentConfig(env, trustedOrigins, clientUrl),
+    google: readGoogleConfig(env),
   };
 }

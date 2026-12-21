@@ -162,3 +162,13 @@ Set `RUN_BATCH_INTEGRATION_TESTS=1` to exercise harvest ownership, crop selectio
 Set `RUN_MARKETPLACE_INTEGRATION_TESTS=1` to verify public listing eligibility, anonymous read access, privacy, sorting, pagination, filter validation and changes in publication or verification. The test removes its own temporary fixtures.
 
 Set `RUN_ORDER_INTEGRATION_TESTS=1` to test buyer ownership, exact monetary totals, retries, concurrent stock reservations, expiration and publication rules. The test removes its temporary records.
+
+## Google sign-in
+
+Create a Google OAuth web application and register the frontend callback
+URL (for development, http://localhost:3000/api/auth/callback/google).
+For production, register the deployed trusted frontend origin and its
+/api/auth/callback/google URL in Google Cloud. Set GOOGLE_CLIENT_ID and
+GOOGLE_CLIENT_SECRET only in the ignored server .env. Google creates
+buyer accounts by default. Existing accounts must connect Google from
+their signed-in profile before using Google sign-in.

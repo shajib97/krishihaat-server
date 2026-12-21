@@ -31,6 +31,17 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
     basePath: "/api/auth",
     trustedOrigins: config.trustedOrigins,
     database: mongodbAdapter(db, config.transactions ? { client } : {}),
+    ...(config.google ? {
+      socialProviders: { google: { clientId: config.google.clientId, clientSecret: config.google.clientSecret } },
+    } : {}),
+    account: {
+      accountLinking: {
+        enabled: true,
+        disableImplicitLinking: true,
+        allowDifferentEmails: false,
+        updateUserInfoOnLink: false,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -112,11 +123,12 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => ({
+          before: async (user, context) => ({
             data: {
               ...user,
               name: validatedName(user.name),
-              role: user.requestedRole === "operator" ? "operator" : "buyer",
+              requestedRole: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
+              role: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
               operatorVerified: false,
             },
           }),

@@ -13,6 +13,7 @@ export function createApp({
   db,
   trustedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"],
   trustProxy = false,
+  googleEnabled = false,
   paymentConfig = { provider: null, origin: trustedOrigins[0] },
   paymentGateways = createPaymentGateways(paymentConfig),
 } = {}) {
@@ -24,6 +25,11 @@ export function createApp({
     origin: (origin, callback) => callback(null, !origin || trustedOrigins.includes(origin)),
     credentials: true,
   }));
+
+  app.get("/api/auth/options", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    return res.json({ success: true, google: Boolean(auth && googleEnabled) });
+  });
 
   // Better Auth reads the original request stream before Express parses JSON.
   if (auth) {
