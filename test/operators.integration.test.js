@@ -100,6 +100,23 @@ test("operator applications, admin reviews and verification JWT claims stay sync
     assert.equal((await operator(own, { method: "POST", body: payload })).status, 409);
     assert.equal((await request(own, { token: otherToken })).body.application, null);
 
+    const usersPath = "/api/admin/users";
+    assert.equal((await request(usersPath)).status, 401);
+    assert.equal((await request(usersPath, { token: applicantToken })).status, 403);
+    assert.equal((await admin(usersPath + "?role=invalid")).status, 400);
+    assert.equal((await admin(usersPath + "?page=-1")).status, 400);
+    assert.equal((await admin(usersPath + "?q=a&q=b")).status, 400);
+    const accounts = await admin(usersPath + "?role=operator&q=" + encodeURIComponent(suffix));
+    assert.equal(accounts.status, 200);
+    assert.equal(accounts.body.pagination.total, 2);
+    assert.ok(accounts.body.users.every(user => user.role === "operator" && !("password" in user) && !("token" in user)));
+    const directoryApplicant = accounts.body.users.find(user => user.id === applicantId);
+    assert.equal(directoryApplicant.district, "Bogura");
+    assert.equal(directoryApplicant.application.id, application.id);
+    assert.equal(directoryApplicant.application.status, "pending");
+    assert.equal(directoryApplicant.operatorVerified, false);
+    assert.equal(accounts.body.users.find(user => user.id === other.body.user.id).application, null);
+    assert.equal((await admin(usersPath + "?role=admin&q=" + encodeURIComponent(suffix))).body.pagination.total, 1);
     const listing = await admin(adminPath + "?q=" + encodeURIComponent(applicantEmail) + "&status=pending&district=Bogura");
     assert.equal(listing.status, 200);
     assert.equal(listing.body.pagination.total, 1);
@@ -136,6 +153,9 @@ test("operator applications, admin reviews and verification JWT claims stay sync
     assert.equal(verified.status, 200);
     application = verified.body.application;
     assert.equal(application.account.operatorVerified, true);
+    const verifiedAccount = (await admin(usersPath + "?q=" + encodeURIComponent(applicantEmail))).body.users[0];
+    assert.equal(verifiedAccount.operatorVerified, true);
+    assert.equal(verifiedAccount.application.status, "verified");
     assert.equal((await operator("/api/operator/verified-access")).status, 401);
     applicantToken = await tokenFor(applicant.cookie);
     assert.equal((await operator("/api/operator/verified-access")).status, 200);
@@ -146,6 +166,9 @@ test("operator applications, admin reviews and verification JWT claims stay sync
     } });
     assert.equal(reopened.status, 200);
     assert.equal(reopened.body.application.account.operatorVerified, false);
+    const reopenedAccount = (await admin(usersPath + "?q=" + encodeURIComponent(applicantEmail))).body.users[0];
+    assert.equal(reopenedAccount.operatorVerified, false);
+    assert.equal(reopenedAccount.application.status, "pending");
     assert.equal((await operator("/api/operator/verified-access")).status, 401);
     applicantToken = await tokenFor(applicant.cookie);
     assert.equal((await operator("/api/operator/verified-access")).status, 403);

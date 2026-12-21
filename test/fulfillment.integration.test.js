@@ -164,6 +164,23 @@ test("operator fulfillment updates paid orders, releases pending stock and creat
     assert.equal(adminHistory.status, 200);
     assert.ok(adminHistory.body.revenueMinor >= 19500);
     assert.ok(adminHistory.body.payments.some(payment => payment.id === paid.paymentId.toString() && payment.operator === "Temporary fulfillment farm" && payment.buyer === "Test buyer"));
+    const batchDirectory = "/api/admin/batches";
+    assert.equal((await request(batchDirectory)).status, 401);
+    assert.equal((await request(batchDirectory, { token: buyer.token })).status, 403);
+    assert.equal((await request(batchDirectory, { token: owner.token })).status, 403);
+    const adminRequest = (path, options = {}) => request(path, { ...options, token: adminToken.body.token });
+    const deliveredBatches = await adminRequest(batchDirectory + "?status=delivered&q=" + batchIds[0].toHexString());
+    assert.equal(deliveredBatches.status, 200);
+    assert.equal(deliveredBatches.body.pagination.total, 1);
+    assert.equal(deliveredBatches.body.batches[0].id, batchIds[0].toHexString());
+    assert.equal(deliveredBatches.body.batches[0].soldGrams, 1000);
+    assert.equal(deliveredBatches.body.batches[0].farmName, "Temporary fulfillment farm");
+    assert.equal(deliveredBatches.body.batches[0].availableQuantityGrams, 4000);
+    const cancelledBatches = await adminRequest(batchDirectory + "?status=cancelled&q=" + batchIds[1].toHexString());
+    assert.equal(cancelledBatches.status, 200);
+    assert.equal(cancelledBatches.body.batches[0].soldGrams, 0);
+    assert.equal((await adminRequest(batchDirectory + "?status=invalid")).status, 400);
+    assert.equal((await adminRequest(batchDirectory, { method: "POST", body: {} })).status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
     const filter = { orderId: { $in: orderIds } };

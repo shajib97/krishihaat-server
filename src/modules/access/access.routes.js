@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
+import { createAdminUserRouter } from "../account/admin-users.routes.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
-import { createOperatorBatchRouter } from "../batches/batch.routes.js";
+import { createAdminBatchRouter, createOperatorBatchRouter } from "../batches/batch.routes.js";
 import { createBuyerOrderRouter } from "../orders/order.routes.js";
 import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
@@ -81,6 +82,8 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig }) 
   admin.get("/access", accessResponse);
   admin.use("/dashboard", createDashboardRouter({ db, role: "admin" }));
   admin.use("/transactions", createPaymentHistoryRouter({ db, role: "admin" }));
+  admin.use("/users", createAdminUserRouter({ db }));
+  admin.use("/batches", createAdminBatchRouter({ db }));
   admin.use("/crops", createAdminCropRouter({ db }));
   admin.use("/operators", createAdminOperatorRouter({ db }));
   router.use("/admin", authenticate, requireRole("admin"), admin);

@@ -59,22 +59,22 @@ function requireUpcomingHarvest(date) {
   if (harvestDay < today) throw new BatchInputError("Expected harvest date cannot be in the past.");
 }
 
+const cropLookup = [
+  { $lookup: {
+    from: COLLECTIONS.crops, localField: "cropId", foreignField: "_id",
+    pipeline: [{ $project: { name: 1, slug: 1, category: 1, status: 1, imageUrl: 1 } }],
+    as: "linkedCrops",
+  } },
+  { $set: { crop: { $arrayElemAt: ["$linkedCrops", 0] } } },
+  { $unset: "linkedCrops" },
+];
+
 export function createOperatorBatchRouter({ db }) {
   const router = Router();
   const batches = db.collection(COLLECTIONS.batches);
   const crops = db.collection(COLLECTIONS.crops);
   const profiles = db.collection(COLLECTIONS.operators);
   const orders = db.collection(COLLECTIONS.orders);
-
-  const cropLookup = [
-    { $lookup: {
-      from: COLLECTIONS.crops, localField: "cropId", foreignField: "_id",
-      pipeline: [{ $project: { name: 1, slug: 1, category: 1, status: 1, imageUrl: 1 } }],
-      as: "linkedCrops",
-    } },
-    { $set: { crop: { $arrayElemAt: ["$linkedCrops", 0] } } },
-    { $unset: "linkedCrops" },
-  ];
 
   function transaction(callback) {
     return db.client.withSession((session) => session.withTransaction(
@@ -262,6 +262,53 @@ export function createOperatorBatchRouter({ db }) {
     if (error.code === 11000) return res.status(409).json({ success: false, message: "A batch with that listing identifier already exists." });
     if (error.code === 121) return res.status(400).json({ success: false, message: "Batch data does not match the harvest requirements." });
     if (error.code === 20) return res.status(503).json({ success: false, message: "Harvest updates require MongoDB transaction support." });
+    return next(error);
+  });
+  return router;
+}
+
+export function createAdminBatchRouter({ db }) {
+  const router = Router();
+  const batches = db.collection(COLLECTIONS.batches);
+  router.get("/", async (req, res) => {
+    const { filter, search, page, limit } = parseBatchQuery(req.query);
+    const farmLookup = [
+      { $lookup: {
+        from: COLLECTIONS.operators, localField: "operatorId", foreignField: "userId",
+        pipeline: [{ $project: { farmName: 1 } }], as: "farms",
+      } },
+      { $set: { farmName: { $ifNull: [{ $first: "$farms.farmName" }, null] } } },
+      { $unset: "farms" },
+    ];
+    const pipeline = [{ $match: filter }, ...cropLookup, ...farmLookup];
+    if (search) pipeline.push({ $match: { $or: [
+      { slug: search }, { district: search }, { "crop.name": search }, { farmName: search },
+    ] } });
+    const matching = await batches.aggregate([...pipeline, { $count: "count" }]).next();
+    const pagination = paging(page, limit, matching?.count ?? 0);
+    const records = await batches.aggregate([
+      ...pipeline, { $sort: { createdAt: -1, _id: 1 } },
+      { $skip: (pagination.page - 1) * limit }, { $limit: limit },
+      { $lookup: {
+        from: COLLECTIONS.orders, localField: "_id", foreignField: "batchId",
+        pipeline: [
+          { $match: { status: { $in: ["confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery", "completed"] } } },
+          { $group: { _id: null, soldGrams: { $sum: "$quantityGrams" } } },
+        ], as: "sales",
+      } },
+    ]).toArray();
+    return res.json({
+      success: true,
+      batches: records.map(batch => ({
+        ...batchResponse(batch, batch.crop),
+        farmName: batch.farmName,
+        soldGrams: batch.sales[0]?.soldGrams ?? 0,
+      })),
+      pagination,
+    });
+  });
+  router.use((error, _req, res, next) => {
+    if (error instanceof BatchInputError) return res.status(error.status).json({ success: false, message: error.message });
     return next(error);
   });
   return router;
