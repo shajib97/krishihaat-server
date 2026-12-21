@@ -96,6 +96,10 @@ test("operator applications, admin reviews and verification JWT claims stay sync
     let application = submitted.body.application;
     assert.equal(application.userId, applicantId);
     assert.equal(application.status, "pending");
+    const linkedAccount = await operator("/api/account");
+    assert.equal(linkedAccount.body.user.farmName, application.farmName);
+    assert.equal(linkedAccount.body.user.hasFarmApplication, true);
+    assert.equal((await operator("/api/account", { method: "PATCH", body: { farmName: "Unreviewed name" } })).status, 409);
     const detail = adminPath + "/" + application.id;
     assert.equal((await operator(own, { method: "POST", body: payload })).status, 409);
     assert.equal((await request(own, { token: otherToken })).body.application, null);

@@ -4,6 +4,7 @@ import { jwt } from "better-auth/plugins";
 import { APIError } from "better-auth/api";
 import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "./jwt.js";
 import { createAuthEmailCallbacks, createEmailSender } from "./email.js";
+import { normalizeProfileFields, normalizeProfileImage, ProfileInputError } from "../modules/account/profile.js";
 import { normalizeDisplayName } from "../modules/account/account.js";
 
 function validatedName(value) {
@@ -12,6 +13,14 @@ function validatedName(value) {
   return name;
 }
 
+function validatedProfile(user) {
+  try {
+    return { ...normalizeProfileFields(user), ...(Object.hasOwn(user, "image") ? { image: normalizeProfileImage(user.image ?? null) } : {}) };
+  } catch (error) {
+    if (error instanceof ProfileInputError) throw new APIError("BAD_REQUEST", { message: error.message });
+    throw error;
+  }
+}
 export function createAuth({ client, db, config, sendEmail = createEmailSender(config.email) }) {
   const email = sendEmail ? createAuthEmailCallbacks(sendEmail, config.email?.publicUrl || config.clientUrl) : null;
   const allowedHosts = [
@@ -101,6 +110,10 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
         },
       } : {}),
       additionalFields: {
+        phone: { type: "string", required: false },
+        district: { type: "string", required: false },
+        address: { type: "string", required: false, input: false },
+        farmName: { type: "string", required: false },
         requestedRole: {
           type: ["buyer", "operator"],
           required: false,
@@ -127,6 +140,7 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
             data: {
               ...user,
               name: validatedName(user.name),
+              ...validatedProfile(user),
               requestedRole: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
               role: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
               operatorVerified: false,
@@ -135,7 +149,7 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
         },
         update: {
           before: async (user) => {
-            if (user.name !== undefined) return { data: { ...user, name: validatedName(user.name) } };
+            return { data: { ...user, ...validatedProfile(user), ...(user.name === undefined ? {} : { name: validatedName(user.name) }) } };
           },
         },
       },

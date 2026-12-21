@@ -28,7 +28,7 @@ The server controls the stored role. New operator accounts start with verificati
 ## Accounts and email
 
 - `GET /api/account` — read the signed-in user's profile with a Bearer JWT, including `emailVerified`.
-- `PATCH /api/account` — update the signed-in user's display name with JSON `{"name":"New name"}` and a Bearer JWT. All other fields are rejected.
+- `PATCH /api/account` — update the signed-in user's name, phone, Bangladesh district, address or validated raster profile photo using a Bearer JWT. Operators can edit their draft farm name before submitting a verification application. Role and email cannot be changed through this route.
 - `POST /api/auth/send-verification-email` — resend the verification link with `email` and an optional trusted `callbackURL`.
 - `GET /api/auth/verify-email` — Better Auth verifies the emailed token and redirects to the trusted callback.
 - `POST /api/auth/request-password-reset` — request a reset link with `email` and `redirectTo` (use `/reset-password` once that frontend page is connected).

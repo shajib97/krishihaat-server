@@ -1,5 +1,7 @@
 import { Router } from "express";
+import { COLLECTIONS } from "../../config/domain-models.js";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
+import { normalizeProfileFields, normalizeProfileImage, ProfileInputError } from "../account/profile.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 import { createAssistantRouter } from "../ai/assistant.routes.js";
 import { createAdminUserRouter } from "../account/admin-users.routes.js";
@@ -39,27 +41,49 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig, as
   const router = Router();
   const authenticate = createJwtAuthenticator({ auth, db });
 
-  router.get("/account", authenticate, (req, res) => {
-    res.json({ success: true, user: req.auth.user });
+  async function accountWithFarm(user) {
+    if (user.role !== "operator") return user;
+    const farm = await db.collection(COLLECTIONS.operators).findOne(
+      { userId: user.id }, { projection: { farmName: 1 } },
+    );
+    return { ...user, farmName: farm?.farmName ?? user.farmName, hasFarmApplication: Boolean(farm) };
+  }
+
+  router.get("/account", authenticate, async (req, res) => {
+    res.json({ success: true, user: await accountWithFarm(req.auth.user) });
   });
   router.patch("/account", authenticate, async (req, res) => {
     const body = req.body;
-    const name = normalizeDisplayName(body?.name);
-    if (!name || Object.keys(body).length !== 1) {
-      return res.status(400).json({
-        success: false,
-        message: "Provide only a valid name of up to 100 characters.",
-      });
+    const allowed = ["name", "phone", "district", "address", "image", ...(req.auth.user.role === "operator" ? ["farmName"] : [])];
+    if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length ||
+        Object.keys(body).some(key => !allowed.includes(key))) {
+      return res.status(400).json({ success: false, message: "Provide only supported profile fields." });
+    }
+    let fields;
+    try {
+      fields = normalizeProfileFields(body);
+      if (Object.hasOwn(body, "farmName") && await db.collection(COLLECTIONS.operators).findOne({ userId: req.auth.user.id }, { projection: { _id: 1 } })) {
+        return res.status(409).json({ success: false, message: "Update farm details through the farm verification application." });
+      }
+      if (Object.hasOwn(body, "name")) {
+        const name = normalizeDisplayName(body.name);
+        if (!name) throw new ProfileInputError("Enter a valid name of up to 100 characters.");
+        fields.name = name;
+      }
+      if (Object.hasOwn(body, "image")) fields.image = normalizeProfileImage(body.image);
+    } catch (error) {
+      if (error instanceof ProfileInputError) return res.status(400).json({ success: false, message: error.message });
+      throw error;
     }
     const user = await db.collection("user").findOneAndUpdate(
       { _id: req.auth.userId },
-      { $set: { name, updatedAt: new Date() } },
+      { $set: { ...fields, updatedAt: new Date() } },
       { projection: accountProjection, returnDocument: "after" },
     );
     if (!user) {
       return res.status(401).json({ success: false, message: "Account not found" });
     }
-    return res.json({ success: true, user: toAccountUser(user) });
+    return res.json({ success: true, user: await accountWithFarm(toAccountUser(user)) });
   });
 
   // All business routes mounted inside these routers will inherit their role guard.

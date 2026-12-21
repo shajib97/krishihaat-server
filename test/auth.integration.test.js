@@ -63,14 +63,14 @@ test("email authentication, JWT claims, role access and session revocation", {
 
   try {
     const buyer = await request("/api/auth/sign-up/email", {
-      name: "Temporary buyer", email: buyerEmail, password, requestedRole: "buyer",
+      name: "Temporary buyer", email: buyerEmail, password, requestedRole: "buyer", phone: "01712345678", district: "Dhaka",
     });
     assert.equal(buyer.status, 200, JSON.stringify(buyer.body));
     assert.equal(buyer.body.user.role, "buyer");
     assert.ok(buyer.cookie);
 
     const operator = await request("/api/auth/sign-up/email", {
-      name: "Temporary operator", email: operatorEmail, password, requestedRole: "operator",
+      name: "Temporary operator", email: operatorEmail, password, requestedRole: "operator", farmName: "Temporary farm", district: "Bogura",
     });
     assert.equal(operator.status, 200, JSON.stringify(operator.body));
     assert.equal(operator.body.user.role, "operator");
@@ -128,6 +128,28 @@ test("email authentication, JWT claims, role access and session revocation", {
     assert.equal(account.status, 200);
     assert.equal(account.body.user.email, buyerEmail);
     assert.equal(account.body.user.emailVerified, false);
+    assert.equal(account.body.user.phone, "01712345678");
+    assert.equal(account.body.user.district, "Dhaka");
+    const profile = await request("/api/account", { phone: "+8801712345678", district: "Bogura", address: "Test delivery address" }, null, buyerToken, "PATCH");
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.user.phone, "+8801712345678");
+    assert.equal(profile.body.user.district, "Bogura");
+    assert.equal(profile.body.user.address, "Test delivery address");
+    const storedProfile = (await request("/api/account", null, null, buyerToken)).body.user;
+    assert.equal(storedProfile.address, "Test delivery address");
+    assert.equal((await request("/api/account", { district: "Invalid district" }, null, buyerToken, "PATCH")).status, 400);
+    assert.equal((await request("/api/account", { phone: "invalid" }, null, buyerToken, "PATCH")).status, 400);
+    assert.equal((await request("/api/account", { image: "https://untrusted.example/photo.jpg" }, null, buyerToken, "PATCH")).status, 400);
+    assert.equal((await request("/api/account", { image: "data:image/svg+xml;base64,PHN2Zz4=" }, null, buyerToken, "PATCH")).status, 400);
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n9sAAAAASUVORK5CYII=";
+    const photoUpdated = await request("/api/account", { image: photo }, null, buyerToken, "PATCH");
+    assert.equal(photoUpdated.status, 200);
+    assert.equal(photoUpdated.body.user.image, photo);
+    assert.equal((await request("/api/account", { image: null }, null, buyerToken, "PATCH")).body.user.image, null);
+    const cleared = await request("/api/account", { phone: null, district: null, address: null }, null, buyerToken, "PATCH");
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.user.address, null);
+    assert.equal(cleared.body.user.phone, null);
     const updated = await request("/api/account", { name: "  Updated buyer  " }, null, buyerToken, "PATCH");
     assert.equal(updated.status, 200);
     assert.equal(updated.body.user.name, "Updated buyer");
@@ -172,6 +194,13 @@ test("email authentication, JWT claims, role access and session revocation", {
     assert.equal((await request("/api/account", null, null, wrongIssuer.token)).status, 401);
 
     const operatorToken = await issueToken(operator.cookie);
+    const ownOperator = await request("/api/account", null, null, operatorToken);
+    assert.equal(ownOperator.body.user.farmName, "Temporary farm");
+    assert.equal(ownOperator.body.user.hasFarmApplication, false);
+    const editedFarmName = await request("/api/account", { farmName: "Updated draft farm" }, null, operatorToken, "PATCH");
+    assert.equal(editedFarmName.status, 200);
+    assert.equal(editedFarmName.body.user.farmName, "Updated draft farm");
+    assert.equal((await request("/api/account", { farmName: "Buyer farm" }, null, buyerToken, "PATCH")).status, 400);
     const operatorAnswer = await request("/api/operator/assistant", { question: "Plan a harvest" }, null, operatorToken);
     assert.equal(operatorAnswer.status, 200);
     assert.equal(assistantCalls.at(-1).role, "operator");
