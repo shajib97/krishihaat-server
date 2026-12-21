@@ -85,6 +85,26 @@ test("operator fulfillment updates paid orders, releases pending stock and creat
     const cancelledPaid = await order(batchIds[1], owner, buyer, "confirmed", "collection");
     const cancelledPending = await order(batchIds[1], owner, buyer, "pending_payment");
 
+    const dashboard = await request("/api/buyer/dashboard", { token: buyer.token });
+    assert.equal(dashboard.status, 200);
+    assert.deepEqual(dashboard.body.stats, { totalOrders: 4, activeOrders: 2, purchasedGrams: 2000, totalSpentMinor: 13000 });
+    const history = await request("/api/buyer/payment-history?status=succeeded", { token: buyer.token });
+    assert.equal(history.status, 200);
+    assert.equal(history.body.payments.length, 2);
+    assert.equal(history.body.revenueMinor, 13000);
+    assert.ok(history.body.payments.every(payment => payment.status === "succeeded" && payment.transactionId && !("buyer" in payment)));
+    assert.equal((await request("/api/buyer/payment-history?status=invalid", { token: buyer.token })).status, 400);
+    assert.equal((await request("/api/buyer/payment-history?page=-1", { token: buyer.token })).status, 400);
+    assert.equal((await request("/api/buyer/payment-history?page=2", { token: buyer.token })).body.payments.length, 0);
+    assert.equal((await request("/api/buyer/dashboard")).status, 401);
+    assert.equal((await request("/api/admin/transactions", { token: buyer.token })).status, 403);
+    const operatorDashboard = await request("/api/operator/dashboard", { token: owner.token });
+    assert.equal(operatorDashboard.status, 200);
+    assert.deepEqual(operatorDashboard.body.stats, { totalBatches: 2, openBatches: 2, purchasedGrams: 2000, revenueMinor: 13000 });
+    assert.deepEqual(operatorDashboard.body.chart, [{ label: "Other", amountMinor: 13000 }]);
+    const otherDashboard = await request("/api/operator/dashboard", { token: other.token });
+    assert.equal(otherDashboard.status, 200);
+    assert.deepEqual(otherDashboard.body.stats, { totalBatches: 0, openBatches: 0, purchasedGrams: 0, revenueMinor: 0 });
     const base = "/api/operator/batches/";
     const path = base + batchIds[0].toHexString();
     const cancelPath = base + batchIds[1].toHexString();
@@ -124,6 +144,26 @@ test("operator fulfillment updates paid orders, releases pending stock and creat
     const buyerOrders = await request("/api/buyer/orders?status=cancelled", { token: buyer.token });
     assert.equal(buyerOrders.status, 200);
     assert.equal(buyerOrders.body.orders.find(order => order.id === cancelledPaid.id.toString()).paymentStatus, "refund_pending");
+    const refundedHistory = await request("/api/buyer/payment-history?status=succeeded", { token: buyer.token });
+    assert.equal(refundedHistory.body.payments.find(payment => payment.id === cancelledPaid.paymentId.toString()).refundStatus, "requested");
+
+    await db.collection("user").updateOne({ email: emails[1] }, { $set: { role: "buyer", operatorVerified: false } });
+    const secondBuyerToken = await request("/api/auth/token", { cookie: other.cookie });
+    assert.equal(secondBuyerToken.status, 200);
+    const emptyDashboard = await request("/api/buyer/dashboard", { token: secondBuyerToken.body.token });
+    assert.equal(emptyDashboard.status, 200);
+    assert.deepEqual(emptyDashboard.body.stats, { totalOrders: 0, activeOrders: 0, purchasedGrams: 0, totalSpentMinor: 0 });
+    assert.equal((await request("/api/buyer/payment-history", { token: secondBuyerToken.body.token })).body.payments.length, 0);
+    await db.collection("user").updateOne({ email: emails[1] }, { $set: { role: "admin" } });
+    const adminToken = await request("/api/auth/token", { cookie: other.cookie });
+    assert.equal(adminToken.status, 200);
+    const adminDashboard = await request("/api/admin/dashboard", { token: adminToken.body.token });
+    assert.equal(adminDashboard.status, 200);
+    assert.ok(adminDashboard.body.stats.revenueMinor >= 19500);
+    const adminHistory = await request("/api/admin/transactions?status=succeeded", { token: adminToken.body.token });
+    assert.equal(adminHistory.status, 200);
+    assert.ok(adminHistory.body.revenueMinor >= 19500);
+    assert.ok(adminHistory.body.payments.some(payment => payment.id === paid.paymentId.toString() && payment.operator === "Temporary fulfillment farm" && payment.buyer === "Test buyer"));
   } finally {
     await new Promise(resolve => server.close(resolve));
     const filter = { orderId: { $in: orderIds } };

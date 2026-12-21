@@ -8,6 +8,8 @@ import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../o
 
 import { createBuyerPaymentRouter } from "../payments/payment.routes.js";
 
+import { createDashboardRouter, createPaymentHistoryRouter } from "../dashboard/dashboard.routes.js";
+
 function permissionsFor({ role, operatorVerified }) {
   const permissions = ["profile:read-own", "profile:update-own"];
   if (role === "buyer") {
@@ -61,12 +63,15 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig }) 
   // All business routes mounted inside these routers will inherit their role guard.
   const buyer = Router();
   buyer.get("/access", accessResponse);
+  buyer.use("/dashboard", createDashboardRouter({ db, role: "buyer" }));
+  buyer.use("/payment-history", createPaymentHistoryRouter({ db, role: "buyer" }));
   buyer.use("/orders", createBuyerOrderRouter({ db }));
   if (paymentService) buyer.use("/payments", createBuyerPaymentRouter({ service: paymentService, config: paymentConfig }));
   router.use("/buyer", authenticate, requireRole("buyer"), buyer);
 
   const operator = Router();
   operator.get("/access", accessResponse);
+  operator.use("/dashboard", createDashboardRouter({ db, role: "operator" }));
   operator.get("/verified-access", requireVerifiedOperator, accessResponse);
   operator.use("/application", createOperatorApplicationRouter({ db }));
   operator.use("/batches", requireVerifiedOperator, createOperatorBatchRouter({ db }));
@@ -74,6 +79,8 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig }) 
 
   const admin = Router();
   admin.get("/access", accessResponse);
+  admin.use("/dashboard", createDashboardRouter({ db, role: "admin" }));
+  admin.use("/transactions", createPaymentHistoryRouter({ db, role: "admin" }));
   admin.use("/crops", createAdminCropRouter({ db }));
   admin.use("/operators", createAdminOperatorRouter({ db }));
   router.use("/admin", authenticate, requireRole("admin"), admin);
