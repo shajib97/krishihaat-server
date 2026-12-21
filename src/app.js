@@ -4,11 +4,17 @@ import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { createAccessRouter } from "./modules/access/access.routes.js";
 import { createMarketplaceRouter } from "./modules/marketplace/marketplace.routes.js";
 
+import { createPaymentGateways } from "./modules/payments/payment-providers.js";
+import { createPaymentService } from "./modules/payments/payment-service.js";
+import { createPaymentCallbackRouter, stripeWebhookHandler } from "./modules/payments/payment.routes.js";
+
 export function createApp({
   auth,
   db,
   trustedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"],
   trustProxy = false,
+  paymentConfig = { provider: null, origin: trustedOrigins[0] },
+  paymentGateways = createPaymentGateways(paymentConfig),
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -34,6 +40,11 @@ export function createApp({
     });
   }
 
+  const paymentService = db ? createPaymentService({ db, config: paymentConfig, gateways: paymentGateways }) : null;
+  if (paymentService && paymentConfig.stripe?.webhookSecret) {
+    app.post("/api/payments/stripe/webhook", express.raw({ type: "application/json", limit: "100kb" }),
+      stripeWebhookHandler({ service: paymentService, config: paymentConfig }));
+  }
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
 
@@ -51,9 +62,10 @@ export function createApp({
   });
 
   if (db) app.use("/api/marketplace", createMarketplaceRouter({ db }));
+  if (paymentService) app.use("/api/payments", createPaymentCallbackRouter({ service: paymentService, config: paymentConfig }));
 
   if (auth && db) {
-    app.use("/api", createAccessRouter({ auth, db }));
+    app.use("/api", createAccessRouter({ auth, db, paymentService, paymentConfig }));
   }
 
   app.use((_req, res) => {

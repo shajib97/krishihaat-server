@@ -1,3 +1,5 @@
+import { readPaymentConfig } from "../modules/payments/payment-config.js";
+
 export class ConfigurationError extends Error {}
 
 function readEmailConfig(env, trustedOrigins, clientUrl) {
@@ -62,5 +64,6 @@ export function readConfig(env = process.env) {
     transactions: env.MONGODB_TRANSACTIONS !== "false",
     trustProxy: env.AUTH_TRUST_PROXY === "true",
     email: readEmailConfig(env, trustedOrigins, clientUrl),
+    payment: readPaymentConfig(env, trustedOrigins, clientUrl),
   };
 }

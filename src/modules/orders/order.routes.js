@@ -5,7 +5,7 @@ import { publishedHarvests } from "../marketplace/published-harvests.js";
 import { OrderInputError, calculateOrderTotal, parseOrderId, parseOrderQuery, parsePreorderBody } from "./order-validation.js";
 import { expirePendingReservations, nextOrderTimestamp, orderTransaction, RESERVATION_MINUTES } from "./reservation-expiry.js";
 
-function orderResponse(order) {
+export function orderResponse(order) {
   return {
     id: order._id.toString(), orderNumber: order.orderNumber,
     batchId: order.batchId.toString(), cropId: order.cropId.toString(), cropName: order.cropName,

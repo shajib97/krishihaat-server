@@ -6,6 +6,8 @@ import { createOperatorBatchRouter } from "../batches/batch.routes.js";
 import { createBuyerOrderRouter } from "../orders/order.routes.js";
 import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
+import { createBuyerPaymentRouter } from "../payments/payment.routes.js";
+
 function permissionsFor({ role, operatorVerified }) {
   const permissions = ["profile:read-own", "profile:update-own"];
   if (role === "buyer") {
@@ -29,7 +31,7 @@ function accessResponse(req, res) {
   });
 }
 
-export function createAccessRouter({ auth, db }) {
+export function createAccessRouter({ auth, db, paymentService, paymentConfig }) {
   const router = Router();
   const authenticate = createJwtAuthenticator({ auth, db });
 
@@ -60,6 +62,7 @@ export function createAccessRouter({ auth, db }) {
   const buyer = Router();
   buyer.get("/access", accessResponse);
   buyer.use("/orders", createBuyerOrderRouter({ db }));
+  if (paymentService) buyer.use("/payments", createBuyerPaymentRouter({ service: paymentService, config: paymentConfig }));
   router.use("/buyer", authenticate, requireRole("buyer"), buyer);
 
   const operator = Router();

@@ -4,6 +4,7 @@ export const COLLECTIONS = Object.freeze({
   batches: "harvest_batches",
   orders: "orders",
   payments: "payments",
+  paymentCheckouts: "payment_checkouts",
   refunds: "refunds",
 });
 
@@ -140,6 +141,17 @@ const paymentSchema = documentSchema(
   },
 );
 
+const checkoutSchema = documentSchema(
+  ["orderId", "paymentId", "provider", "status"],
+  {
+    orderId: objectId,
+    paymentId: objectId,
+    provider: { enum: paymentProviders },
+    status: { enum: ["initializing", "ready", "uncertain"] },
+    checkoutUrl: { bsonType: "string", maxLength: 4096, pattern: "^https://" },
+    providerSessionId: text(255),
+  },
+);
 const refundSchema = documentSchema(
   ["orderId", "paymentId", "reference", "amountMinor", "currency", "status"],
   {
@@ -214,6 +226,16 @@ export const domainModels = [
       },
       { key: { orderId: 1, createdAt: -1 }, name: "payment_order_created_idx" },
       { key: { status: 1, createdAt: -1 }, name: "payment_status_created_idx" },
+    ],
+  },
+  {
+    name: COLLECTIONS.paymentCheckouts,
+    validator: { $jsonSchema: checkoutSchema },
+    indexes: [
+      { key: { orderId: 1 }, name: "checkout_order_uidx", unique: true },
+      { key: { paymentId: 1 }, name: "checkout_payment_uidx", unique: true },
+      { key: { provider: 1, providerSessionId: 1 }, name: "checkout_provider_session_uidx", unique: true,
+        partialFilterExpression: { providerSessionId: { $type: "string" } } },
     ],
   },
   {
