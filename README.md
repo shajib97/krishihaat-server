@@ -104,6 +104,20 @@ New batches require `cropId`, `expectedHarvestAt` (an ISO date), `totalQuantityG
 
 Draft batches can open or cancel. Open batches can close, mark harvested or cancel, and closed batches can reopen, mark harvested or cancel. Harvested and cancelled batches are terminal. Opening requires an active crop and an expected harvest date that has not passed in Bangladesh. Only draft batches may change crop. Crop, price and harvest date changes are blocked once reservations or orders exist. Inventory edits preserve the quantity already reserved, and cancellations require existing reservations and active orders to be resolved. Transactional writes prevent conflicting edits from overwriting one another.
 
+## Public marketplace
+
+The following read-only endpoints are available without a session or JWT.
+
+| Method and path | Action |
+| --- | --- |
+| `GET /api/marketplace/crops` | List active crops with optional `q`, `category`, `page` and `limit`. |
+| `GET /api/marketplace/harvests` | List published harvests with search, filters, sorting, pagination and available district choices. |
+| `GET /api/marketplace/harvests/:slug` | Read the same public fields for one published harvest. |
+
+Harvest listings require open status, positive available stock, an upcoming or current harvest date in Bangladesh, an active crop, a verified farm profile, and a current verified operator account. Closed, cancelled, sold-out, archived or revoked listings return no public detail. Public data includes the crop's public fields, farm name, district, quantity in grams and price in paisa per kg; private account and review information is omitted.
+
+Use `q` to search literal crop, farm or district text, `category`, `district`, `cropId`, `minPriceMinor` and `maxPriceMinor` for filters, and `sort` equal to `upcoming`, `low`, `high` or `newest`. Pages start at 1, with a default limit of 12 and maximum of 50. Responses use `Cache-Control: no-store` to reflect current publication and stock.
+
 ## JWT and role access
 
 Protected API requests use the HTTP header `Authorization: Bearer <token>`. Better Auth signs a five-minute JWT using its MongoDB-backed encrypted signing keys. The API verifies the signature, issuer, audience, expiry, active session and current account role. Tokens are invalid immediately after logout, session removal or a change in role/verification.
@@ -130,3 +144,5 @@ Set `RUN_CROP_INTEGRATION_TESTS=1` to exercise the admin crop APIs, authorizatio
 Set `RUN_OPERATOR_INTEGRATION_TESTS=1` to verify application ownership, review decisions, concurrent review conflicts and JWT verification-claim revocation. The test removes its temporary users and applications.
 
 Set `RUN_BATCH_INTEGRATION_TESTS=1` to exercise harvest ownership, crop selection, inventory invariants, status transitions and concurrent edit conflicts. The test removes its temporary users, profiles, crops and batches.
+
+Set `RUN_MARKETPLACE_INTEGRATION_TESTS=1` to verify public listing eligibility, anonymous read access, privacy, sorting, pagination, filter validation and changes in publication or verification. The test removes its own temporary fixtures.

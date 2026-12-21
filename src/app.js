@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { createAccessRouter } from "./modules/access/access.routes.js";
+import { createMarketplaceRouter } from "./modules/marketplace/marketplace.routes.js";
 
 export function createApp({
   auth,
@@ -48,6 +49,8 @@ export function createApp({
     if (!session) return res.status(401).json({ success: false, message: "Authentication required" });
     return res.json({ success: true, user: session.user });
   });
+
+  if (db) app.use("/api/marketplace", createMarketplaceRouter({ db }));
 
   if (auth && db) {
     app.use("/api", createAccessRouter({ auth, db }));
