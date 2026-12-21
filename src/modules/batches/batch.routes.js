@@ -4,11 +4,18 @@ import { batchStatuses, COLLECTIONS } from "../../config/domain-models.js";
 import { databaseIds } from "../account/account.js";
 import { BatchInputError, parseBatchBody, parseBatchId, parseBatchQuery } from "./batch-validation.js";
 
+import { applyBatchFulfillment } from "./batch-fulfillment.js";
+import { parseOrderQuery, OrderInputError } from "../orders/order-validation.js";
+import { orderResponse } from "../orders/order.routes.js";
+import { orderPaymentStatuses } from "../orders/order-payment-status.js";
+
 const transitions = {
   draft: ["draft", "open", "cancelled"],
-  open: ["open", "closed", "harvested", "cancelled"],
-  closed: ["closed", "open", "harvested", "cancelled"],
+  open: ["open", "closed", "harvested", "dispatched", "cancelled"],
+  closed: ["closed", "open", "harvested", "dispatched", "cancelled"],
   harvested: [],
+  dispatched: ["delivered"],
+  delivered: [],
   cancelled: [],
 };
 
@@ -124,6 +131,40 @@ export function createOperatorBatchRouter({ db }) {
     return res.json({ success: true, batches: records.map((batch) => batchResponse(batch, batch.crop)), pagination, summary });
   });
 
+  router.get("/:id/orders", async (req, res) => {
+    const id = parseBatchId(req.params.id);
+    const operatorId = req.auth.user.id;
+    await verifiedFarm(operatorId);
+    const batch = await batches.findOne({ _id: id, operatorId });
+    if (!batch) throw new BatchInputError("Harvest batch not found.", 404);
+    const { filter, page, limit } = parseOrderQuery(req.query);
+    const owner = { batchId: id, operatorId };
+    const paid = ["confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery", "completed"];
+    const [total, totals] = await Promise.all([
+      orders.countDocuments({ ...owner, ...filter }),
+      orders.aggregate([{ $match: owner }, { $group: {
+        _id: null, totalOrders: { $sum: 1 },
+        soldGrams: { $sum: { $cond: [{ $in: ["$status", paid] }, "$quantityGrams", 0] } },
+        revenueMinor: { $sum: { $cond: [{ $in: ["$status", paid] }, "$totalMinor", 0] } },
+      } }]).next(),
+    ]);
+    const pagination = paging(page, limit, total);
+    const records = await orders.find({ ...owner, ...filter }).sort({ createdAt: -1, _id: 1 })
+      .skip((pagination.page - 1) * limit).limit(limit).toArray();
+    const paymentStatuses = await orderPaymentStatuses(db, records);
+    return res.json({
+      success: true, orders: records.map(order => {
+        const paymentStatus = paymentStatuses.get(order._id.toString()) || "unpaid";
+        const data = orderResponse(order);
+        return { ...data, fulfillment: paymentStatus === "paid" ? data.fulfillment : null, paymentStatus };
+      }),
+      pagination,
+      summary: {
+        totalOrders: totals?.totalOrders ?? 0, soldGrams: totals?.soldGrams ?? 0,
+        revenueMinor: totals?.revenueMinor ?? 0, availableGrams: batch.availableQuantityGrams,
+      },
+    });
+  });
   router.get("/:id", async (req, res) => {
     const batch = await batches.aggregate([
       { $match: { _id: parseBatchId(req.params.id), operatorId: req.auth.user.id } }, ...cropLookup,
@@ -171,6 +212,11 @@ export function createOperatorBatchRouter({ db }) {
       const status = values.status ?? existing.status;
       if (!transitions[existing.status].includes(status)) throw new BatchInputError("This harvest status transition is not allowed.", 409);
 
+      const fulfillmentChange = ["dispatched", "delivered", "cancelled"].includes(status);
+      if ((fulfillmentChange || existing.status === "dispatched") && Object.keys(values).some(field => field !== "status")) {
+        throw new BatchInputError("Change fulfillment status separately from inventory or harvest details.", 409);
+      }
+
       const reserved = existing.totalQuantityGrams - existing.availableQuantityGrams;
       const total = values.totalQuantityGrams ?? existing.totalQuantityGrams;
       if (total < reserved) throw new BatchInputError("Total quantity cannot be lower than the reserved quantity.", 409);
@@ -183,11 +229,9 @@ export function createOperatorBatchRouter({ db }) {
         const hasOrder = await orders.findOne({ batchId: id }, { session, projection: { _id: 1 } });
         if (reserved > 0 || hasOrder) throw new BatchInputError("Crop, price and harvest date cannot change after reservations.", 409);
       }
-      if (status === "cancelled") {
-        const activeOrder = await orders.findOne({ batchId: id, status: { $nin: ["cancelled", "expired"] } }, { session, projection: { _id: 1 } });
-        if (reserved > 0 || activeOrder) throw new BatchInputError("Resolve existing reservations before cancelling this batch.", 409);
+      if (status === "harvested" && await orders.findOne({ batchId: id, status: { $nin: ["cancelled", "expired"] } }, { session, projection: { _id: 1 } })) {
+        throw new BatchInputError("Dispatch batches with existing orders to update buyer fulfillment.", 409);
       }
-
       const harvestDate = values.expectedHarvestAt ?? existing.expectedHarvestAt;
       if (dateChanged || (status === "open" && existing.status !== "open")) requireUpcomingHarvest(harvestDate);
       const cropId = values.cropId ?? existing.cropId;
@@ -199,7 +243,9 @@ export function createOperatorBatchRouter({ db }) {
         ...values,
         updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
       };
-      if (values.totalQuantityGrams !== undefined) set.availableQuantityGrams = total - reserved;
+      if (fulfillmentChange) {
+        set.availableQuantityGrams = await applyBatchFulfillment(db, existing, status, session);
+      } else if (values.totalQuantityGrams !== undefined) set.availableQuantityGrams = total - reserved;
       const update = { $set: set };
       if (values.description === null) {
         delete set.description;
@@ -212,7 +258,7 @@ export function createOperatorBatchRouter({ db }) {
   });
 
   router.use((error, _req, res, next) => {
-    if (error instanceof BatchInputError) return res.status(error.status).json({ success: false, message: error.message });
+    if (error instanceof BatchInputError || error instanceof OrderInputError) return res.status(error.status).json({ success: false, message: error.message });
     if (error.code === 11000) return res.status(409).json({ success: false, message: "A batch with that listing identifier already exists." });
     if (error.code === 121) return res.status(400).json({ success: false, message: "Batch data does not match the harvest requirements." });
     if (error.code === 20) return res.status(503).json({ success: false, message: "Harvest updates require MongoDB transaction support." });

@@ -11,7 +11,7 @@ export const COLLECTIONS = Object.freeze({
 export const cropCategories = Object.freeze(["Vegetables", "Fruits", "Grains & pulses"]);
 export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
 export const operatorStatuses = Object.freeze(["pending", "verified", "rejected"]);
-export const batchStatuses = Object.freeze(["draft", "open", "closed", "harvested", "cancelled"]);
+export const batchStatuses = Object.freeze(["draft", "open", "closed", "harvested", "dispatched", "delivered", "cancelled"]);
 export const paymentProviders = Object.freeze(["sslcommerz", "stripe"]);
 export const orderStatuses = Object.freeze(["pending_payment", "confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery", "completed", "cancellation_requested", "cancelled", "expired"]);
 

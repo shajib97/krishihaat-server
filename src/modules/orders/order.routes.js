@@ -5,6 +5,8 @@ import { publishedHarvests } from "../marketplace/published-harvests.js";
 import { OrderInputError, calculateOrderTotal, parseOrderId, parseOrderQuery, parsePreorderBody } from "./order-validation.js";
 import { expirePendingReservations, nextOrderTimestamp, orderTransaction, RESERVATION_MINUTES } from "./reservation-expiry.js";
 
+import { orderPaymentStatuses } from "./order-payment-status.js";
+
 export function orderResponse(order) {
   return {
     id: order._id.toString(), orderNumber: order.orderNumber,
@@ -110,7 +112,10 @@ export function createBuyerOrderRouter({ db }) {
     const totalPages = Math.ceil(total / limit);
     const page = Math.min(requestedPage, Math.max(1, totalPages));
     const records = await orders.find(owner).sort({ createdAt: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).toArray();
-    return res.json({ success: true, orders: records.map(orderResponse), pagination: { page, limit, total, totalPages } });
+    const statuses = await orderPaymentStatuses(db, records);
+    return res.json({ success: true, orders: records.map(order => ({
+      ...orderResponse(order), paymentStatus: statuses.get(order._id.toString()) || "unpaid",
+    })), pagination: { page, limit, total, totalPages } });
   });
 
   router.get("/:id", async (req, res) => {

@@ -5,6 +5,8 @@ import { orderResponse } from "../orders/order.routes.js";
 import { expirePendingReservations, nextOrderTimestamp, orderTransaction, releaseReservation } from "../orders/reservation-expiry.js";
 import { GatewayError, GatewayRejectedError } from "./payment-providers.js";
 
+import { requestPaymentRefund } from "./refund-request.js";
+
 const HOLD_MINUTES = 35;
 
 export function paymentReceiptEmail(provider, accountEmail, suppliedEmail) {
@@ -112,12 +114,8 @@ export function createPaymentService({ db, config, gateways }) {
         }
         // No fulfillment after a reservation was released or payment is high risk.
         if (order.status === "pending_payment") await releaseReservation(db, order, session, "cancelled");
-        await refunds.updateOne({ reference: "KH-RF-" + current._id.toHexString() }, { $setOnInsert: {
-          orderId: order._id, paymentId: current._id, reference: "KH-RF-" + current._id.toHexString(),
-          amountMinor: current.amountMinor, currency: current.currency, status: "requested",
-          reason: verification.risky ? "Provider flagged payment risk." : "Verified payment arrived after the reservation ended.",
-          createdAt: now, updatedAt: now,
-        } }, { upsert: true, session });
+        await requestPaymentRefund(db, current, verification.risky
+          ? "Provider flagged payment risk." : "Verified payment arrived after the reservation ended.", session);
       } else if (["failed", "cancelled"].includes(verification.status) && current.status === "pending") {
         await payments.updateOne({ _id: current._id }, { $set: {
           status: verification.status, verifiedAt: now, updatedAt: nextOrderTimestamp(current),
