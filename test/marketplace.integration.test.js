@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { ObjectId } from "mongodb";
+import { assistantListings } from "../src/modules/ai/assistant.routes.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/config/auth.js";
 import { connectDatabase } from "../src/config/database.js";
@@ -97,6 +98,13 @@ test("public marketplace lists only eligible harvests and supports bounded filte
       await batch(activeVegetable, new ObjectId().toString()),
       await batch(new ObjectId(), verified.userId),
     ];
+    const assistant = await assistantListings(db, suffix);
+    const testListings = assistant.filter(row => row.slug.includes(suffix));
+    assert.deepEqual(new Set(testListings.map(row => row.slug)), new Set([first.slug, second.slug, third.slug]));
+    for (const row of testListings) {
+      assert.deepEqual(Object.keys(row).sort(), ["availableQuantityGrams", "category", "cropName", "district", "expectedHarvestAt", "farmName", "priceMinorPerKg", "slug"]);
+      assert.ok(!hidden.some(hiddenBatch => hiddenBatch.slug === row.slug));
+    }
     const search = "?q=" + encodeURIComponent(suffix);
 
     const listing = await request(prefix + "/harvests" + search + "&limit=2&sort=upcoming");

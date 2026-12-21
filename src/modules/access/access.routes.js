@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "../../middlewares/authorization.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
+import { createAssistantRouter } from "../ai/assistant.routes.js";
 import { createAdminUserRouter } from "../account/admin-users.routes.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
 import { createAdminBatchRouter, createOperatorBatchRouter } from "../batches/batch.routes.js";
@@ -34,7 +35,7 @@ function accessResponse(req, res) {
   });
 }
 
-export function createAccessRouter({ auth, db, paymentService, paymentConfig }) {
+export function createAccessRouter({ auth, db, paymentService, paymentConfig, assistantConfig, assistantGenerator }) {
   const router = Router();
   const authenticate = createJwtAuthenticator({ auth, db });
 
@@ -62,8 +63,10 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig }) 
   });
 
   // All business routes mounted inside these routers will inherit their role guard.
+  const assistant = createAssistantRouter({ db, config: assistantConfig, generate: assistantGenerator });
   const buyer = Router();
   buyer.get("/access", accessResponse);
+  buyer.use("/assistant", assistant);
   buyer.use("/dashboard", createDashboardRouter({ db, role: "buyer" }));
   buyer.use("/payment-history", createPaymentHistoryRouter({ db, role: "buyer" }));
   buyer.use("/orders", createBuyerOrderRouter({ db }));
@@ -72,6 +75,7 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig }) 
 
   const operator = Router();
   operator.get("/access", accessResponse);
+  operator.use("/assistant", assistant);
   operator.use("/dashboard", createDashboardRouter({ db, role: "operator" }));
   operator.get("/verified-access", requireVerifiedOperator, accessResponse);
   operator.use("/application", createOperatorApplicationRouter({ db }));

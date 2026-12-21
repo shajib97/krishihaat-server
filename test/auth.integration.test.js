@@ -17,7 +17,12 @@ test("email authentication, JWT claims, role access and session revocation", {
   const config = { ...configured, email: { ...configured.email, requireVerification: false } };
   const { client, db } = await connectDatabase(config);
   const auth = createAuth({ client, db, config, sendEmail: null });
-  const app = createApp({ auth, db, trustedOrigins: config.trustedOrigins });
+  const assistantCalls = [];
+  const app = createApp({ auth, db, trustedOrigins: config.trustedOrigins, assistantGenerator: async input => {
+    assistantCalls.push(input);
+    const first = input.listings[0]?.slug;
+    return { answer: "Test response", recommendedSlugs: first ? [first, first, "unpublished-invented-slug"] : ["unpublished-invented-slug"] };
+  } });
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
@@ -136,6 +141,22 @@ test("email authentication, JWT claims, role access and session revocation", {
     assert.equal((await request("/api/operator/access", null, null, buyerToken)).status, 403);
     assert.equal((await request("/api/admin/access", null, null, buyerToken)).status, 403);
 
+    const assistantPath = "/api/buyer/assistant";
+    assert.equal((await request(assistantPath)).status, 401);
+    assert.deepEqual((await request(assistantPath, null, null, buyerToken)).body, { success: true, available: true });
+    assert.equal((await request("/api/operator/assistant", { question: "Find fruit" }, null, buyerToken)).status, 403);
+    assert.equal((await request(assistantPath, { question: " ", role: "admin" }, null, buyerToken)).status, 400);
+    assert.equal((await request(assistantPath, { question: "a".repeat(601) }, null, buyerToken)).status, 400);
+    const answer = await request(assistantPath, { question: "Find fresh vegetables" }, null, buyerToken);
+    assert.equal(answer.status, 200);
+    assert.equal(answer.body.answer, "Test response");
+    assert.equal(assistantCalls[0].role, "buyer");
+    assert.equal(assistantCalls[0].question, "Find fresh vegetables");
+    assert.ok(answer.body.recommendations.length <= 1);
+    assert.ok(answer.body.recommendations.every(row => row.slug !== "unpublished-invented-slug"));
+    assert.equal((await request(assistantPath, { question: "Second question" }, null, buyerToken)).status, 200);
+    assert.equal((await request(assistantPath, { question: "Third question" }, null, buyerToken)).status, 200);
+    assert.equal((await request(assistantPath, { question: "Fourth question" }, null, buyerToken)).status, 429);
     const parts = buyerToken.split(".");
     parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
     assert.equal((await request("/api/account", null, null, parts.join("."))).status, 401);
@@ -151,6 +172,9 @@ test("email authentication, JWT claims, role access and session revocation", {
     assert.equal((await request("/api/account", null, null, wrongIssuer.token)).status, 401);
 
     const operatorToken = await issueToken(operator.cookie);
+    const operatorAnswer = await request("/api/operator/assistant", { question: "Plan a harvest" }, null, operatorToken);
+    assert.equal(operatorAnswer.status, 200);
+    assert.equal(assistantCalls.at(-1).role, "operator");
     const operatorAccess = await request("/api/operator/access", null, null, operatorToken);
     assert.equal(operatorAccess.status, 200);
     assert.equal(operatorAccess.body.operatorVerified, false);

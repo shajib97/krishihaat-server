@@ -172,3 +172,7 @@ For production, register the deployed trusted frontend origin and its
 GOOGLE_CLIENT_SECRET only in the ignored server .env. Google creates
 buyer accounts by default. Existing accounts must connect Google from
 their signed-in profile before using Google sign-in.
+
+## Gemini harvest assistant
+
+Configure an ignored server environment with GEMINI_API_KEY and optionally GEMINI_MODEL (defaults to gemini-3.1-flash-lite). The assistant is available via GET and POST /api/buyer/assistant and /api/operator/assistant, requiring the corresponding role JWT. POST receives only a question of up to 600 characters. The server supplies relevant currently published marketplace listings, calls Gemini in stateless mode, and validates the response before returning text and known listing references. Request limits are enforced per account and server instance.

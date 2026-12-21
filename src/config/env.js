@@ -44,6 +44,15 @@ export function readGoogleConfig(env) {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+export function readGeminiConfig(env) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  const model = env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
+  if (!/^gemini-[a-z0-9.-]{1,70}$/.test(model)) {
+    throw new ConfigurationError("GEMINI_MODEL must be a valid Gemini model identifier.");
+  }
+  return { apiKey, model };
+}
 export function readConfig(env = process.env) {
   const port = Number(env.PORT || 5000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -75,5 +84,6 @@ export function readConfig(env = process.env) {
     email: readEmailConfig(env, trustedOrigins, clientUrl),
     payment: readPaymentConfig(env, trustedOrigins, clientUrl),
     google: readGoogleConfig(env),
+    assistant: readGeminiConfig(env),
   };
 }

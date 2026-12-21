@@ -14,6 +14,8 @@ export function createApp({
   trustedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"],
   trustProxy = false,
   googleEnabled = false,
+  assistantConfig = null,
+  assistantGenerator,
   paymentConfig = { provider: null, origin: trustedOrigins[0] },
   paymentGateways = createPaymentGateways(paymentConfig),
 } = {}) {
@@ -71,7 +73,7 @@ export function createApp({
   if (paymentService) app.use("/api/payments", createPaymentCallbackRouter({ service: paymentService, config: paymentConfig }));
 
   if (auth && db) {
-    app.use("/api", createAccessRouter({ auth, db, paymentService, paymentConfig }));
+    app.use("/api", createAccessRouter({ auth, db, paymentService, paymentConfig, assistantConfig, assistantGenerator }));
   }
 
   app.use((_req, res) => {
