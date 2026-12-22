@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { batchTerms } from "../batches/batch-terms.js";
 import { Router } from "express";
 import { COLLECTIONS } from "../../config/domain-models.js";
 import { publishedHarvests } from "../marketplace/published-harvests.js";
@@ -12,7 +13,7 @@ export function orderResponse(order) {
     id: order._id.toString(), orderNumber: order.orderNumber,
     batchId: order.batchId.toString(), cropId: order.cropId.toString(), cropName: order.cropName,
     expectedHarvestAt: order.expectedHarvestAt.toISOString(),
-    quantityGrams: order.quantityGrams, priceMinorPerKg: order.priceMinorPerKg, totalMinor: order.totalMinor,
+    quantityGrams: order.quantityGrams, priceMinorPerKg: order.priceMinorPerKg, totalMinor: order.totalMinor, deliveryFeeMinor: order.deliveryFeeMinor ?? 0,
     currency: order.currency, fulfillment: order.fulfillment, status: order.status,
     expiresAt: order.expiresAt?.toISOString() ?? null,
     cancellationReason: order.cancellationReason ?? null,
@@ -30,7 +31,7 @@ function sameRequest(order, input) {
   const a = order.fulfillment;
   const b = input.fulfillment;
   return order.batchId.equals(input.batchId) && order.quantityGrams === input.quantityGrams &&
-    order.priceMinorPerKg === input.expectedPriceMinorPerKg && a.method === b.method &&
+    order.priceMinorPerKg === input.expectedPriceMinorPerKg && (order.deliveryFeeMinor ?? 0) === input.expectedDeliveryFeeMinor && a.method === b.method &&
     a.contactName === b.contactName && a.contactPhone === b.contactPhone && (a.address ?? null) === (b.address ?? null);
 }
 
@@ -66,16 +67,24 @@ export function createBuyerOrderRouter({ db }) {
         if (batch.priceMinorPerKg !== input.expectedPriceMinorPerKg) {
           throw new OrderInputError("The harvest price has changed. Refresh the listing before ordering.", 409);
         }
+        const terms = batchTerms(batch);
+        const deliveryFeeMinor = input.fulfillment.method === "delivery" ? terms.deliveryFeeMinor : 0;
+        if (input.expectedDeliveryFeeMinor !== deliveryFeeMinor) {
+          throw new OrderInputError("The delivery charge has changed. Refresh the listing before ordering.", 409);
+        }
+        if (input.quantityGrams < terms.minimumOrderGrams) {
+          throw new OrderInputError("Order at least " + terms.minimumOrderGrams / 1000 + " kg for this harvest.", 400);
+        }
         if (batch.availableQuantityGrams < input.quantityGrams) {
           throw new OrderInputError("There is not enough available stock for this quantity.", 409);
         }
-        const totalMinor = calculateOrderTotal(input.quantityGrams, batch.priceMinorPerKg);
+        const totalMinor = calculateOrderTotal(input.quantityGrams, batch.priceMinorPerKg, deliveryFeeMinor);
         const now = new Date();
         const order = {
           orderNumber, buyerId, operatorId: batch.operatorId,
           batchId: batch._id, cropId: batch.cropId, cropName: batch.crop.name,
           expectedHarvestAt: batch.expectedHarvestAt,
-          quantityGrams: input.quantityGrams, priceMinorPerKg: batch.priceMinorPerKg, totalMinor,
+          quantityGrams: input.quantityGrams, priceMinorPerKg: batch.priceMinorPerKg, totalMinor, deliveryFeeMinor,
           currency: "BDT", fulfillment: input.fulfillment, status: "pending_payment",
           expiresAt: new Date(now.getTime() + RESERVATION_MINUTES * 60000), createdAt: now, updatedAt: now,
         };

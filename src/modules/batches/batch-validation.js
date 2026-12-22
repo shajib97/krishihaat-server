@@ -8,7 +8,7 @@ export class BatchInputError extends Error {
   }
 }
 
-const writableFields = ["cropId", "expectedHarvestAt", "totalQuantityGrams", "priceMinorPerKg", "description", "status"];
+const writableFields = ["cropId", "expectedHarvestAt", "totalQuantityGrams", "priceMinorPerKg", "minimumOrderGrams", "deliveryFeeMinor", "description", "status"];
 
 export function parseBatchId(value, label = "Batch ID") {
   if (typeof value !== "string" || !/^[a-f0-9]{24}$/i.test(value)) {
@@ -57,10 +57,18 @@ export function parseBatchBody(body, { partial = false } = {}) {
   if (!partial || Object.hasOwn(body, "expectedHarvestAt")) values.expectedHarvestAt = dateValue(body.expectedHarvestAt, "Expected harvest date");
   if (!partial || Object.hasOwn(body, "totalQuantityGrams")) values.totalQuantityGrams = wholeNumber(body.totalQuantityGrams, "Total quantity in grams");
   if (!partial || Object.hasOwn(body, "priceMinorPerKg")) values.priceMinorPerKg = wholeNumber(body.priceMinorPerKg, "Price per kilogram in paisa");
+  if (Object.hasOwn(body, "minimumOrderGrams")) values.minimumOrderGrams = wholeNumber(body.minimumOrderGrams, "Minimum order in grams");
+  if (Object.hasOwn(body, "deliveryFeeMinor")) {
+    if (!Number.isSafeInteger(body.deliveryFeeMinor) || body.deliveryFeeMinor < 0) throw new BatchInputError("Delivery charge must be a nonnegative number of paisa.");
+    values.deliveryFeeMinor = body.deliveryFeeMinor;
+  }
   if (Object.hasOwn(body, "description")) values.description = description(body.description);
   if (Object.hasOwn(body, "status")) values.status = batchStatus(body.status);
   if (!partial) {
     values.status ??= "draft";
+    values.minimumOrderGrams ??= Math.min(1000, values.totalQuantityGrams);
+    values.deliveryFeeMinor ??= 0;
+    if (values.minimumOrderGrams > values.totalQuantityGrams) throw new BatchInputError("Minimum order cannot exceed total harvest quantity.");
     if (!["draft", "open"].includes(values.status)) throw new BatchInputError("New harvest batches must be draft or open.");
     return { values };
   }

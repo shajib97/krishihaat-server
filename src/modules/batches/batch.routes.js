@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { batchTerms } from "./batch-terms.js";
 import { Router } from "express";
 import { batchStatuses, COLLECTIONS } from "../../config/domain-models.js";
 import { databaseIds } from "../account/account.js";
@@ -39,6 +40,7 @@ function batchResponse(batch, crop) {
     availableQuantityGrams: batch.availableQuantityGrams,
     reservedQuantityGrams: batch.totalQuantityGrams - batch.availableQuantityGrams,
     priceMinorPerKg: batch.priceMinorPerKg,
+    ...batchTerms(batch),
     currency: batch.currency,
     status: batch.status,
     description: batch.description ?? null,
@@ -220,14 +222,19 @@ export function createOperatorBatchRouter({ db }) {
       const reserved = existing.totalQuantityGrams - existing.availableQuantityGrams;
       const total = values.totalQuantityGrams ?? existing.totalQuantityGrams;
       if (total < reserved) throw new BatchInputError("Total quantity cannot be lower than the reserved quantity.", 409);
+      const terms = batchTerms(existing);
+      const minimum = values.minimumOrderGrams ?? (existing.minimumOrderGrams ?? Math.min(1000, total));
+      if (minimum > total) throw new BatchInputError("Minimum order cannot exceed total harvest quantity.", 409);
 
       const cropChanged = values.cropId !== undefined && !values.cropId.equals(existing.cropId);
       const priceChanged = values.priceMinorPerKg !== undefined && values.priceMinorPerKg !== existing.priceMinorPerKg;
       const dateChanged = values.expectedHarvestAt !== undefined && values.expectedHarvestAt.getTime() !== existing.expectedHarvestAt.getTime();
       if (cropChanged && existing.status !== "draft") throw new BatchInputError("Only draft batches can change crops.", 409);
-      if (cropChanged || priceChanged || dateChanged) {
+      const termsChanged = (values.minimumOrderGrams !== undefined && values.minimumOrderGrams !== terms.minimumOrderGrams) ||
+        (values.deliveryFeeMinor !== undefined && values.deliveryFeeMinor !== terms.deliveryFeeMinor);
+      if (cropChanged || priceChanged || dateChanged || termsChanged) {
         const hasOrder = await orders.findOne({ batchId: id }, { session, projection: { _id: 1 } });
-        if (reserved > 0 || hasOrder) throw new BatchInputError("Crop, price and harvest date cannot change after reservations.", 409);
+        if (reserved > 0 || hasOrder) throw new BatchInputError("Crop, price, harvest date and order terms cannot change after reservations.", 409);
       }
       if (status === "harvested" && await orders.findOne({ batchId: id, status: { $nin: ["cancelled", "expired"] } }, { session, projection: { _id: 1 } })) {
         throw new BatchInputError("Dispatch batches with existing orders to update buyer fulfillment.", 409);

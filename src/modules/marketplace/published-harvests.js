@@ -45,7 +45,7 @@ export function publishedHarvests(filter = {}) {
     { $match: { "verifiedAccount.0": { $exists: true } } },
     { $project: {
       slug: 1, cropId: 1, operatorId: 1, crop: 1, farm: 1, district: 1, expectedHarvestAt: 1, availableQuantityGrams: 1,
-      priceMinorPerKg: 1, currency: 1, description: 1, createdAt: 1, updatedAt: 1,
+      priceMinorPerKg: 1, minimumOrderGrams: 1, deliveryFeeMinor: 1, totalQuantityGrams: 1, currency: 1, description: 1, createdAt: 1, updatedAt: 1,
     } },
   ];
 }

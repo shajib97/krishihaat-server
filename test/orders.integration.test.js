@@ -15,6 +15,8 @@ import { calculateOrderTotal } from "../src/modules/orders/order-validation.js";
 
 test("preorder totals use exact minor units", () => {
   assert.equal(calculateOrderTotal(1250, 6575), 8219);
+  assert.equal(calculateOrderTotal(1250, 6575, 1000), 9219);
+  assert.throws(() => calculateOrderTotal(1000, 6575, -1));
   assert.equal(calculateOrderTotal(1000, 6575), 6575);
   assert.equal(calculateOrderTotal(500, 1), 1);
   assert.throws(() => calculateOrderTotal(1, 1), /invalid order total/);
@@ -81,13 +83,13 @@ test("buyer preorders reserve stock atomically and release expired reservations 
     await db.collection(COLLECTIONS.batches).insertOne({
       _id: batchId, slug: "preorder-batch-" + suffix, cropId, operatorId: operator.id, district: "Bogura",
       expectedHarvestAt: new Date(now.getTime() + 86400000 * 2), totalQuantityGrams: 10000,
-      availableQuantityGrams: 10000, priceMinorPerKg: 6575, currency: "BDT", status: "open", createdAt: now, updatedAt: now,
+      availableQuantityGrams: 10000, priceMinorPerKg: 6575, minimumOrderGrams: 1000, deliveryFeeMinor: 1000, currency: "BDT", status: "open", createdAt: now, updatedAt: now,
     });
 
     const stock = async () => (await db.collection(COLLECTIONS.batches).findOne({ _id: batchId })).availableQuantityGrams;
     const buyerRequest = (path, options = {}) => request(path, { ...options, token: buyerToken });
     const payload = {
-      requestId: randomUUID(), batchId: batchId.toString(), quantityGrams: 1250, expectedPriceMinorPerKg: 6575,
+      requestId: randomUUID(), batchId: batchId.toString(), quantityGrams: 1250, expectedPriceMinorPerKg: 6575, expectedDeliveryFeeMinor: 1000,
       fulfillment: { method: "delivery", contactName: "Temporary recipient", contactPhone: "+8801000000000", address: "Temporary delivery address." },
     };
     const place = (data) => buyerRequest(resource, { method: "POST", body: data });
@@ -97,6 +99,8 @@ test("buyer preorders reserve stock atomically and release expired reservations 
     assert.equal((await place({ ...payload, buyerId: other.id })).status, 400);
     assert.equal((await place({ ...payload, totalMinor: 1 })).status, 400);
     assert.equal((await place({ ...payload, quantityGrams: 0 })).status, 400);
+    assert.equal((await place({ ...payload, quantityGrams: 999 })).status, 400);
+    assert.equal((await place({ ...payload, expectedDeliveryFeeMinor: 0 })).status, 409);
     assert.equal((await place({ ...payload, expectedPriceMinorPerKg: 1 })).status, 409);
     assert.equal((await place({ ...payload, fulfillment: { ...payload.fulfillment, address: "" } })).status, 400);
     assert.equal(await stock(), 10000);
@@ -105,7 +109,8 @@ test("buyer preorders reserve stock atomically and release expired reservations 
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const order = created.body.order;
     assert.equal(order.status, "pending_payment");
-    assert.equal(order.totalMinor, 8219);
+    assert.equal(order.totalMinor, 9219);
+    assert.equal(order.deliveryFeeMinor, 1000);
     assert.equal(order.quantityGrams, 1250);
     assert.equal(order.currency, "BDT");
     assert.equal(order.cropId, cropId.toString());
@@ -121,9 +126,10 @@ test("buyer preorders reserve stock atomically and release expired reservations 
     assert.equal((await buyerRequest(resource + "?buyerId=" + other.id)).status, 400);
 
     // Two distinct requests compete for the same remaining capacity.
-    const competing = { ...payload, quantityGrams: 6000, fulfillment: { method: "collection", contactName: "Temporary recipient", contactPhone: "+8801000000000" } };
+    const competing = { ...payload, quantityGrams: 6000, expectedDeliveryFeeMinor: 0, fulfillment: { method: "collection", contactName: "Temporary recipient", contactPhone: "+8801000000000" } };
     const outcomes = await Promise.all([place({ ...competing, requestId: randomUUID() }), place({ ...competing, requestId: randomUUID() })]);
     assert.deepEqual(outcomes.map((result) => result.status).sort(), [201, 409]);
+    assert.equal(outcomes.find(result => result.status === 201).body.order.deliveryFeeMinor, 0);
     assert.equal(await stock(), 2750);
 
     const repeat = { ...payload, requestId: randomUUID(), quantityGrams: 1000 };

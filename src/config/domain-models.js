@@ -83,6 +83,8 @@ const batchSchema = documentSchema(
     expectedHarvestAt: date,
     totalQuantityGrams: integer(1),
     availableQuantityGrams: integer(),
+    minimumOrderGrams: integer(1),
+    deliveryFeeMinor: integer(),
     priceMinorPerKg: integer(1),
     currency,
     status: { enum: batchStatuses },
@@ -119,6 +121,7 @@ const orderSchema = documentSchema(
     quantityGrams: integer(1),
     priceMinorPerKg: integer(1),
     totalMinor: integer(1),
+    deliveryFeeMinor: integer(),
     currency,
     fulfillment: fulfillmentSchema,
     status: { enum: orderStatuses },
@@ -190,7 +193,7 @@ export const domainModels = [
     validator: {
       $and: [
         { $jsonSchema: batchSchema },
-        { $expr: { $lte: ["$availableQuantityGrams", "$totalQuantityGrams"] } },
+        { $expr: { $and: [{ $lte: ["$availableQuantityGrams", "$totalQuantityGrams"] }, { $lte: [{ $ifNull: ["$minimumOrderGrams", 1] }, "$totalQuantityGrams"] }] } },
       ],
     },
     indexes: [

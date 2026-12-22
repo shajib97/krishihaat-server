@@ -93,12 +93,14 @@ test("verified farm operators manage only their own batches and preserve reserve
     const payload = {
       cropId: cropIds[0].toString(),
       expectedHarvestAt: new Date(now.getTime() + 10 * 86400000).toISOString(),
-      totalQuantityGrams: 10000, priceMinorPerKg: 6500,
+      totalQuantityGrams: 10000, priceMinorPerKg: 6500, minimumOrderGrams: 2000, deliveryFeeMinor: 4500,
       description: "Temporary harvest.", status: "draft",
     };
     assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, operatorId: other.id } })).status, 400);
     assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, availableQuantityGrams: 99999 } })).status, 400);
     assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, priceMinorPerKg: 65.5 } })).status, 400);
+    assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, minimumOrderGrams: 10001 } })).status, 400);
+    assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, deliveryFeeMinor: -1 } })).status, 400);
     assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, cropId: cropIds[1].toString() } })).status, 409);
     assert.equal((await ownerRequest(resource, { method: "POST", body: { ...payload, expectedHarvestAt: "2000-01-01T00:00:00.000Z" } })).status, 400);
 
@@ -109,6 +111,8 @@ test("verified farm operators manage only their own batches and preserve reserve
     assert.equal(batch.availableQuantityGrams, 10000);
     assert.equal(batch.district, "Bogura");
     assert.equal(batch.currency, "BDT");
+    assert.equal(batch.minimumOrderGrams, 2000);
+    assert.equal(batch.deliveryFeeMinor, 4500);
     const path = resource + "/" + batch.id;
 
     assert.equal((await request(path, { token: otherToken })).status, 404);
@@ -135,6 +139,8 @@ test("verified farm operators manage only their own batches and preserve reserve
     assert.equal(batch.reservedQuantityGrams, 4000);
     assert.equal((await update({ totalQuantityGrams: 3999 })).status, 409);
     assert.equal((await update({ priceMinorPerKg: 7000 })).status, 409);
+    assert.equal((await update({ minimumOrderGrams: 3000 })).status, 409);
+    assert.equal((await update({ deliveryFeeMinor: 9000 })).status, 409);
     assert.equal((await update({ status: "cancelled" })).status, 409);
     const inventory = await update({ totalQuantityGrams: 12000 });
     assert.equal(inventory.status, 200);

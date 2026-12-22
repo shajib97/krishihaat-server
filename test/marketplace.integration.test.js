@@ -134,9 +134,11 @@ test("public marketplace lists only eligible harvests and supports bounded filte
     assert.equal(detail.status, 200);
     assert.equal(detail.body.harvest.farmName, "verified farm " + suffix);
     assert.equal(detail.body.harvest.availableQuantityGrams, 7000);
+    assert.equal(detail.body.harvest.minimumOrderGrams, 1000);
+    assert.equal(detail.body.harvest.deliveryFeeMinor, 0);
     assert.deepEqual(Object.keys(detail.body.harvest).sort(), [
-      "availableQuantityGrams", "crop", "currency", "description", "district", "expectedHarvestAt",
-      "farmName", "id", "priceMinorPerKg", "slug",
+      "availableQuantityGrams", "crop", "currency", "deliveryFeeMinor", "description", "district", "expectedHarvestAt",
+      "farmName", "id", "minimumOrderGrams", "priceMinorPerKg", "slug",
     ]);
     assert.deepEqual(Object.keys(detail.body.harvest.crop).sort(), ["category", "description", "id", "imageUrl", "name", "slug"]);
     for (const row of hidden) assert.equal((await request(prefix + "/harvests/" + row.slug)).status, 404);

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { batchTerms } from "../batches/batch-terms.js";
 import { COLLECTIONS, cropCategories } from "../../config/domain-models.js";
 import { MarketplaceInputError, parseHarvestSlug, parseMarketplaceQuery } from "./marketplace-validation.js";
 import { publishedHarvests } from "./published-harvests.js";
@@ -29,6 +30,7 @@ function publicHarvest(batch) {
     expectedHarvestAt: batch.expectedHarvestAt.toISOString(),
     availableQuantityGrams: batch.availableQuantityGrams,
     priceMinorPerKg: batch.priceMinorPerKg,
+    ...batchTerms(batch),
     currency: batch.currency,
     description: batch.description ?? null,
   };

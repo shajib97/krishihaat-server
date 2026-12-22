@@ -56,15 +56,20 @@ function fulfillmentInput(value) {
 }
 
 export function parsePreorderBody(body) {
-  allowFields(body, ["requestId", "batchId", "quantityGrams", "expectedPriceMinorPerKg", "fulfillment"]);
+  allowFields(body, ["requestId", "batchId", "quantityGrams", "expectedPriceMinorPerKg", "expectedDeliveryFeeMinor", "fulfillment"]);
   if (typeof body.requestId !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.requestId)) {
     throw new OrderInputError("Provide a unique request ID.");
+  }
+  const expectedDeliveryFeeMinor = body.expectedDeliveryFeeMinor ?? 0;
+  if (!Number.isSafeInteger(expectedDeliveryFeeMinor) || expectedDeliveryFeeMinor < 0) {
+    throw new OrderInputError("Expected delivery charge must be a nonnegative number of paisa.");
   }
   return {
     requestId: body.requestId.toLowerCase(),
     batchId: identifier(body.batchId, "Harvest batch ID"),
     quantityGrams: positiveInteger(body.quantityGrams, "Quantity in grams"),
     expectedPriceMinorPerKg: positiveInteger(body.expectedPriceMinorPerKg, "Expected price"),
+    expectedDeliveryFeeMinor,
     fulfillment: fulfillmentInput(body.fulfillment),
   };
 }
@@ -95,10 +100,12 @@ export function parseOrderQuery(query) {
   };
 }
 
-export function calculateOrderTotal(quantityGrams, priceMinorPerKg) {
+export function calculateOrderTotal(quantityGrams, priceMinorPerKg, deliveryFeeMinor = 0) {
   // The currency's minor unit is paisa. Round to the nearest paisa, half up.
-  const total = (BigInt(quantityGrams) * BigInt(priceMinorPerKg) + 500n) / 1000n;
-  if (total < 1n || total > BigInt(Number.MAX_SAFE_INTEGER)) {
+  if (!Number.isSafeInteger(deliveryFeeMinor) || deliveryFeeMinor < 0) throw new OrderInputError("Invalid delivery charge.");
+  const subtotal = (BigInt(quantityGrams) * BigInt(priceMinorPerKg) + 500n) / 1000n;
+  const total = subtotal + BigInt(deliveryFeeMinor);
+  if (subtotal < 1n || total > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new OrderInputError("The selected quantity and price produce an invalid order total.");
   }
   return Number(total);

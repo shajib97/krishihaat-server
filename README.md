@@ -176,3 +176,8 @@ their signed-in profile before using Google sign-in.
 ## Gemini harvest assistant
 
 Configure an ignored server environment with GEMINI_API_KEY and optionally GEMINI_MODEL (defaults to gemini-3.1-flash-lite). The assistant is available via GET and POST /api/buyer/assistant and /api/operator/assistant, requiring the corresponding role JWT. POST receives only a question of up to 600 characters. The server supplies relevant currently published marketplace listings, calls Gemini in stateless mode, and validates the response before returning text and known listing references. Request limits are enforced per account and server instance.
+
+
+## Minimum order and delivery charges
+
+Harvest batches support minimumOrderGrams and deliveryFeeMinor. Existing batches default to a minimum of one kg (or their total quantity if smaller) and free delivery. Checkout validates the minimum and the expected delivery fee against the current batch, calculates the total in paisa, and snapshots the charged fee on the order. Collection has no delivery charge. Existing orders retain their original totals. For an existing database, run node src/config/migrate-order-terms.js with a database migration account via MONGODB_MIGRATION_URI. The migration verifies the previous validators, adds optional fields without rewriting documents, and is safe to retry.
