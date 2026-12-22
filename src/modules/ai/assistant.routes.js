@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { COLLECTIONS } from "../../config/domain-models.js";
+import { normalizeCropCategory } from "../../config/crop-categories.js";
 import { publishedHarvests } from "../marketplace/published-harvests.js";
 import { AssistantError, createGeminiGenerator } from "./gemini.js";
 
@@ -55,7 +56,7 @@ export async function assistantListings(db, question) {
       district: 1, farmName: "$farm.farmName", expectedHarvestAt: 1, availableQuantityGrams: 1, priceMinorPerKg: 1 } },
   );
   const rows = await db.collection(COLLECTIONS.batches).aggregate(pipeline, { maxTimeMS: 5000 }).toArray();
-  return rows.map(row => ({ ...row, expectedHarvestAt: row.expectedHarvestAt.toISOString() }));
+  return rows.map(row => ({ ...row, category: normalizeCropCategory(row.category), expectedHarvestAt: row.expectedHarvestAt.toISOString() }));
 }
 
 export function createAssistantRouter({ db, config, generate = createGeminiGenerator(config) }) {

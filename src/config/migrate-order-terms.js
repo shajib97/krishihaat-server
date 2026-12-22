@@ -10,6 +10,8 @@ export function previousOrderTermsValidator(model) {
   if (model.name === COLLECTIONS.batches) {
     delete previous.$and[0].$jsonSchema.properties.minimumOrderGrams;
     delete previous.$and[0].$jsonSchema.properties.deliveryFeeMinor;
+    delete previous.$and[0].$jsonSchema.properties.title;
+    delete previous.$and[0].$jsonSchema.properties.imageUrl;
     previous.$and[1] = { $expr: { $lte: ["$availableQuantityGrams", "$totalQuantityGrams"] } };
   } else if (model.name === COLLECTIONS.orders) {
     delete previous.$jsonSchema.properties.deliveryFeeMinor;

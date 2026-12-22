@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { batchTerms } from "./batch-terms.js";
 import { Router } from "express";
 import { batchStatuses, COLLECTIONS } from "../../config/domain-models.js";
+import { normalizeCropCategory } from "../../config/crop-categories.js";
 import { databaseIds } from "../account/account.js";
 import { BatchInputError, parseBatchBody, parseBatchId, parseBatchQuery } from "./batch-validation.js";
 
@@ -23,7 +24,7 @@ const transitions = {
 function cropResponse(crop) {
   return crop ? {
     id: crop._id.toString(), name: crop.name, slug: crop.slug,
-    category: crop.category, status: crop.status, imageUrl: crop.imageUrl ?? null,
+    category: normalizeCropCategory(crop.category), status: crop.status, imageUrl: crop.imageUrl ?? null,
   } : null;
 }
 
@@ -33,6 +34,8 @@ function batchResponse(batch, crop) {
     slug: batch.slug,
     cropId: batch.cropId.toString(),
     crop: cropResponse(crop),
+    title: batch.title ?? crop?.name ?? batch.slug,
+    imageUrl: batch.imageUrl ?? null,
     operatorId: batch.operatorId,
     district: batch.district,
     expectedHarvestAt: batch.expectedHarvestAt.toISOString(),
@@ -98,6 +101,10 @@ export function createOperatorBatchRouter({ db }) {
   async function activeCrop(id, session) {
     const crop = await crops.findOne({ _id: id, status: "active" }, { session });
     if (!crop) throw new BatchInputError("Select an active crop from the catalog.", 409);
+    // Serialize new references with crop deletion and archival.
+    await crops.updateOne({ _id: id, status: "active" }, {
+      $set: { updatedAt: new Date(Math.max(Date.now(), crop.updatedAt.getTime() + 1)) },
+    }, { session });
     return crop;
   }
 
@@ -115,7 +122,7 @@ export function createOperatorBatchRouter({ db }) {
     const { filter, search, page, limit } = parseBatchQuery(req.query);
     const owner = { operatorId: req.auth.user.id };
     const pipeline = [{ $match: { ...owner, ...filter } }, ...cropLookup];
-    if (search) pipeline.push({ $match: { $or: [{ slug: search }, { district: search }, { "crop.name": search }, { "crop.slug": search }] } });
+    if (search) pipeline.push({ $match: { $or: [{ title: search }, { slug: search }, { district: search }, { "crop.name": search }, { "crop.slug": search }] } });
     const [matching, counts] = await Promise.all([
       batches.aggregate([...pipeline, { $count: "count" }]).next(),
       batches.aggregate([{ $match: owner }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
@@ -187,11 +194,12 @@ export function createOperatorBatchRouter({ db }) {
       const batch = {
         ...values,
         _id: id, slug: crop.slug.slice(0, 90).replace(/-+$/, "") + "-" + id.toString(),
-        operatorId: owner, district: farm.district,
+        operatorId: owner, district: values.district ?? farm.district, title: values.title ?? crop.name,
         availableQuantityGrams: values.totalQuantityGrams, currency: "BDT",
         createdAt: now, updatedAt: now,
       };
       if (batch.description === null) delete batch.description;
+      if (batch.imageUrl === null) delete batch.imageUrl;
       await batches.insertOne(batch, { session });
       return batchResponse(batch, crop);
     });
@@ -223,18 +231,19 @@ export function createOperatorBatchRouter({ db }) {
       const total = values.totalQuantityGrams ?? existing.totalQuantityGrams;
       if (total < reserved) throw new BatchInputError("Total quantity cannot be lower than the reserved quantity.", 409);
       const terms = batchTerms(existing);
-      const minimum = values.minimumOrderGrams ?? (existing.minimumOrderGrams ?? Math.min(1000, total));
+      const minimum = values.minimumOrderGrams ?? terms.minimumOrderGrams;
       if (minimum > total) throw new BatchInputError("Minimum order cannot exceed total harvest quantity.", 409);
 
       const cropChanged = values.cropId !== undefined && !values.cropId.equals(existing.cropId);
       const priceChanged = values.priceMinorPerKg !== undefined && values.priceMinorPerKg !== existing.priceMinorPerKg;
       const dateChanged = values.expectedHarvestAt !== undefined && values.expectedHarvestAt.getTime() !== existing.expectedHarvestAt.getTime();
+      const districtChanged = values.district !== undefined && values.district !== existing.district;
       if (cropChanged && existing.status !== "draft") throw new BatchInputError("Only draft batches can change crops.", 409);
       const termsChanged = (values.minimumOrderGrams !== undefined && values.minimumOrderGrams !== terms.minimumOrderGrams) ||
         (values.deliveryFeeMinor !== undefined && values.deliveryFeeMinor !== terms.deliveryFeeMinor);
-      if (cropChanged || priceChanged || dateChanged || termsChanged) {
+      if (cropChanged || priceChanged || dateChanged || districtChanged || termsChanged) {
         const hasOrder = await orders.findOne({ batchId: id }, { session, projection: { _id: 1 } });
-        if (reserved > 0 || hasOrder) throw new BatchInputError("Crop, price, harvest date and order terms cannot change after reservations.", 409);
+        if (reserved > 0 || hasOrder) throw new BatchInputError("Crop, price, harvest date, growing district and order terms cannot change after reservations.", 409);
       }
       if (status === "harvested" && await orders.findOne({ batchId: id, status: { $nin: ["cancelled", "expired"] } }, { session, projection: { _id: 1 } })) {
         throw new BatchInputError("Dispatch batches with existing orders to update buyer fulfillment.", 409);
@@ -250,18 +259,39 @@ export function createOperatorBatchRouter({ db }) {
         ...values,
         updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
       };
+      // Persist legacy terms before a total quantity edit can change their defaults.
+      if (values.totalQuantityGrams !== undefined && existing.minimumOrderGrams === undefined) {
+        set.minimumOrderGrams = minimum;
+      }
       if (fulfillmentChange) {
         set.availableQuantityGrams = await applyBatchFulfillment(db, existing, status, session);
       } else if (values.totalQuantityGrams !== undefined) set.availableQuantityGrams = total - reserved;
       const update = { $set: set };
-      if (values.description === null) {
-        delete set.description;
-        update.$unset = { description: "" };
+      for (const field of ["description", "imageUrl"]) {
+        if (values[field] !== null) continue;
+        delete set[field];
+        (update.$unset ??= {})[field] = "";
       }
       const batch = await batches.findOneAndUpdate({ _id: id, operatorId: owner }, update, { session, returnDocument: "after" });
       return batchResponse(batch, crop);
     });
     return res.json({ success: true, batch: record });
+  });
+
+  router.delete("/:id", async (req, res) => {
+    const id = parseBatchId(req.params.id);
+    const owner = req.auth.user.id;
+    await transaction(async session => {
+      await verifiedFarm(owner, session);
+      const batch = await batches.findOne({ _id: id, operatorId: owner }, { session });
+      if (!batch) throw new BatchInputError("Harvest batch not found.", 404);
+      if (batch.availableQuantityGrams !== batch.totalQuantityGrams ||
+          await orders.findOne({ batchId: id, status: { $nin: ["cancelled", "expired"] } }, { session, projection: { _id: 1 } })) {
+        throw new BatchInputError("This harvest has active or fulfilled orders and cannot be deleted.", 409);
+      }
+      await batches.deleteOne({ _id: id, operatorId: owner }, { session });
+    });
+    return res.json({ success: true });
   });
 
   router.use((error, _req, res, next) => {
@@ -289,7 +319,7 @@ export function createAdminBatchRouter({ db }) {
     ];
     const pipeline = [{ $match: filter }, ...cropLookup, ...farmLookup];
     if (search) pipeline.push({ $match: { $or: [
-      { slug: search }, { district: search }, { "crop.name": search }, { farmName: search },
+      { title: search }, { slug: search }, { district: search }, { "crop.name": search }, { farmName: search },
     ] } });
     const matching = await batches.aggregate([...pipeline, { $count: "count" }]).next();
     const pagination = paging(page, limit, matching?.count ?? 0);

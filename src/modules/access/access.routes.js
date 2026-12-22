@@ -4,10 +4,13 @@ import { createJwtAuthenticator, requireRole, requireVerifiedOperator } from "..
 import { normalizeProfileFields, normalizeProfileImage, ProfileInputError } from "../account/profile.js";
 import { accountProjection, normalizeDisplayName, toAccountUser } from "../account/account.js";
 import { createAssistantRouter } from "../ai/assistant.routes.js";
+import { createOperatorCopyRouter } from "../ai/copy.routes.js";
+import { createHarvestCopyGenerator } from "../ai/gemini.js";
 import { createAdminUserRouter } from "../account/admin-users.routes.js";
 import { createAdminCropRouter } from "../crops/crop.routes.js";
 import { createAdminBatchRouter, createOperatorBatchRouter } from "../batches/batch.routes.js";
 import { createBuyerOrderRouter } from "../orders/order.routes.js";
+import { createBuyerReviewRouter } from "../reviews/review.routes.js";
 import { createAdminOperatorRouter, createOperatorApplicationRouter } from "../operators/operator.routes.js";
 
 import { createBuyerPaymentRouter } from "../payments/payment.routes.js";
@@ -94,11 +97,15 @@ export function createAccessRouter({ auth, db, paymentService, paymentConfig, as
   buyer.use("/dashboard", createDashboardRouter({ db, role: "buyer" }));
   buyer.use("/payment-history", createPaymentHistoryRouter({ db, role: "buyer" }));
   buyer.use("/orders", createBuyerOrderRouter({ db }));
+  buyer.use("/reviews", createBuyerReviewRouter({ db }));
   if (paymentService) buyer.use("/payments", createBuyerPaymentRouter({ service: paymentService, config: paymentConfig }));
   router.use("/buyer", authenticate, requireRole("buyer"), buyer);
 
   const operator = Router();
   operator.get("/access", accessResponse);
+  operator.use("/assistant/copy", requireVerifiedOperator, createOperatorCopyRouter({
+    db, generate: createHarvestCopyGenerator(assistantConfig),
+  }));
   operator.use("/assistant", assistant);
   operator.use("/dashboard", createDashboardRouter({ db, role: "operator" }));
   operator.get("/verified-access", requireVerifiedOperator, accessResponse);

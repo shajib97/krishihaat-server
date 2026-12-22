@@ -79,6 +79,7 @@ test("admin crop CRUD, catalog queries and archival preserve data integrity", {
     const payload = {
       name: "Temporary crop " + suffix,
       category: "Vegetables",
+      season: "November to February",
       description: "Temporary API integration crop.",
       imageUrl: "/images/vegetables.webp",
     };
@@ -89,13 +90,16 @@ test("admin crop CRUD, catalog queries and archival preserve data integrity", {
     assert.equal(first.status, 201);
     assert.equal(first.body.crop.slug, firstSlug);
     assert.equal(first.body.crop.status, "draft");
+    assert.equal(first.body.crop.category, "Vegetable");
+    assert.equal(first.body.crop.season, payload.season);
     assert.equal(first.body.crop.batchCount, 0);
     assert.equal((await admin(route, { method: "POST", body: payload })).status, 409);
 
     const second = await admin(route, { method: "POST", body: {
-      ...payload, name: "Temporary fruit " + suffix, slug: secondSlug, category: "Fruits", status: "active",
+      ...payload, name: "Temporary spice " + suffix, slug: secondSlug, category: "Spice", status: "active",
     } });
     assert.equal(second.status, 201);
+    assert.equal(second.body.crop.category, "Spice");
 
     const firstId = new ObjectId(first.body.crop.id);
     await db.collection(COLLECTIONS.batches).insertOne({
@@ -134,22 +138,27 @@ test("admin crop CRUD, catalog queries and archival preserve data integrity", {
     const detailPath = route + "/" + first.body.crop.id;
     assert.equal((await admin(detailPath)).body.crop.batchCount, 1);
     const edited = await admin(detailPath, { method: "PATCH", body: {
-      name: "Updated crop " + suffix, status: "active", imageUrl: null,
+      name: "Updated crop " + suffix, status: "active", imageUrl: null, season: "Winter",
     } });
     assert.equal(edited.status, 200);
     assert.equal(edited.body.crop.slug, firstSlug);
     assert.equal(edited.body.crop.status, "active");
     assert.equal(edited.body.crop.imageUrl, null);
+    assert.equal(edited.body.crop.season, "Winter");
     assert.equal((await admin(detailPath, { method: "PATCH", body: { slug: secondSlug } })).status, 409);
     assert.equal((await admin(detailPath, { method: "PATCH", body: { batchCount: 99 } })).status, 400);
     assert.equal((await admin(detailPath, { method: "PATCH", body: {} })).status, 400);
 
-    const archived = await admin(detailPath, { method: "DELETE" });
+    assert.equal((await admin(detailPath, { method: "DELETE" })).status, 409);
+    const archived = await admin(detailPath, { method: "PATCH", body: { status: "archived" } });
     assert.equal(archived.status, 200);
     assert.equal(archived.body.crop.status, "archived");
     assert.equal(archived.body.crop.batchCount, 1);
-    const repeated = await admin(detailPath, { method: "DELETE" });
-    assert.equal(repeated.body.crop.updatedAt, archived.body.crop.updatedAt);
+    const repeated = await admin(detailPath, { method: "PATCH", body: { status: "archived" } });
+    assert.equal(repeated.body.crop.status, "archived");
+    const unusedPath = route + "/" + second.body.crop.id;
+    assert.equal((await admin(unusedPath, { method: "DELETE" })).status, 200);
+    assert.equal((await admin(unusedPath)).status, 404);
     assert.equal((await admin(detailPath)).body.crop.id, first.body.crop.id);
     assert.equal(await db.collection(COLLECTIONS.batches).countDocuments({ slug: batchSlug, cropId: firstId }), 1);
     const restored = await admin(detailPath, { method: "PATCH", body: { status: "draft" } });

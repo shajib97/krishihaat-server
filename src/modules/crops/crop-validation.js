@@ -1,9 +1,10 @@
 import { ObjectId } from "mongodb";
-import { cropCategories, cropStatuses } from "../../config/domain-models.js";
+import { cropStatuses } from "../../config/domain-models.js";
+import { cropCategoryFilter, normalizeCropCategory, storedCropCategories } from "../../config/crop-categories.js";
 
 export class CropInputError extends Error {}
 
-const fields = ["name", "slug", "category", "description", "imageUrl", "status"];
+const fields = ["name", "slug", "category", "description", "imageUrl", "season", "status"];
 const queryFields = ["q", "category", "status", "page", "limit"];
 
 function requiredText(value, label, maximum, multiline = false) {
@@ -38,7 +39,7 @@ function enumValue(value, allowed, label) {
   return value;
 }
 
-function readImageUrl(value) {
+export function readImageUrl(value) {
   if (value === null || (typeof value === "string" && !value.trim())) return null;
   const imageUrl = requiredText(value, "Image URL", 2048);
   if (/\s|\\/.test(imageUrl)) throw new CropInputError("Image URL must not contain spaces or backslashes.");
@@ -67,9 +68,10 @@ export function parseCropBody(body, { partial = false } = {}) {
   if (!partial || Object.hasOwn(body, "name")) values.name = requiredText(body.name, "Crop name", 120);
   if (Object.hasOwn(body, "slug")) values.slug = cropSlug(body.slug);
   else if (!partial) values.slug = makeSlug(values.name);
-  if (!partial || Object.hasOwn(body, "category")) values.category = enumValue(body.category, cropCategories, "Category");
+  if (!partial || Object.hasOwn(body, "category")) values.category = normalizeCropCategory(enumValue(body.category, storedCropCategories, "Category"));
   if (!partial || Object.hasOwn(body, "description")) values.description = requiredText(body.description, "Description", 3000, true);
   if (Object.hasOwn(body, "imageUrl")) values.imageUrl = readImageUrl(body.imageUrl);
+  if (Object.hasOwn(body, "season")) values.season = body.season === null || body.season === "" ? null : requiredText(body.season, "Season", 160);
   if (Object.hasOwn(body, "status")) values.status = enumValue(body.status, cropStatuses, "Status");
   else if (!partial) values.status = "draft";
   return values;
@@ -90,7 +92,7 @@ export function parseCropQuery(query) {
     throw new CropInputError("Unsupported catalog filter.");
   }
   const filter = {};
-  if (query.category !== undefined) filter.category = enumValue(query.category, cropCategories, "Category");
+  if (query.category !== undefined) filter.category = cropCategoryFilter(enumValue(query.category, storedCropCategories, "Category"));
   if (query.status !== undefined) filter.status = enumValue(query.status, cropStatuses, "Status");
   if (query.q !== undefined) {
     if (typeof query.q !== "string" || query.q.length > 100 || /[\x00-\x1f\x7f]/.test(query.q)) {

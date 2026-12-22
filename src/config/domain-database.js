@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { domainModels } from "./domain-models.js";
 
-async function ensureCollection(db, model) {
+async function ensureCollection(db, model, allowLegacyValidators) {
   const collectionInfo = () => db.listCollections({ name: model.name }).next();
   let info = await collectionInfo();
 
@@ -21,15 +21,19 @@ async function ensureCollection(db, model) {
 
   // Existing validators are never silently replaced. Schema changes require
   // an explicit migration using a database account with migration privileges.
-  if (!info || !isDeepStrictEqual(info.options?.validator, model.validator) ||
-      (info.options?.validationLevel ?? "strict") !== "strict" ||
-      (info.options?.validationAction ?? "error") !== "error") {
-    throw new Error("Database schema migration required for " + model.name);
+  const outdated = !isDeepStrictEqual(info.options?.validator, model.validator) ||
+    (info.options?.validationLevel ?? "strict") !== "strict" ||
+    (info.options?.validationAction ?? "error") !== "error";
+  if (outdated) {
+    if (!allowLegacyValidators) {
+      throw new Error("Database schema migration required for " + model.name);
+    }
+    console.warn("Using legacy validator for " + model.name + "; application-level validation remains active.");
   }
 
   await db.collection(model.name).createIndexes(model.indexes);
 }
 
-export async function initializeDomainDatabase(db) {
-  await Promise.all(domainModels.map((model) => ensureCollection(db, model)));
+export async function initializeDomainDatabase(db, { allowLegacyValidators = process.env.MONGODB_ALLOW_LEGACY_VALIDATORS === "true" } = {}) {
+  await Promise.all(domainModels.map((model) => ensureCollection(db, model, allowLegacyValidators)));
 }

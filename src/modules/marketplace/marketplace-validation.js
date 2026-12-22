@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { cropCategories } from "../../config/domain-models.js";
+import { cropCategoryFilter, storedCropCategories } from "../../config/crop-categories.js";
 
 export class MarketplaceInputError extends Error {
   constructor(message, status = 400) {
@@ -40,27 +40,27 @@ function numberValue(value, label, minimum, maximum) {
 export function parseMarketplaceQuery(query, { crops = false } = {}) {
   const allowed = crops
     ? ["q", "category", "page", "limit"]
-    : ["q", "category", "district", "cropId", "minPriceMinor", "maxPriceMinor", "sort", "page", "limit"];
+    : ["q", "category", "district", "cropId", "minPriceMinor", "maxPriceMinor", "sort", "page", "limit", "inStock"];
   if (Object.keys(query).some((key) => !allowed.includes(key))) {
     throw new MarketplaceInputError("Unsupported marketplace filter.");
   }
 
   const page = query.page === undefined ? 1 : numberValue(query.page, "Page", 1, 100000);
-  const limit = query.limit === undefined ? 12 : numberValue(query.limit, "Limit", 1, 50);
+  const limit = query.limit === undefined ? (crops ? 12 : 9) : numberValue(query.limit, "Limit", 1, 50);
   const search = query.q === undefined ? "" : text(query.q, "Search", 100);
   const category = query.category === undefined ? "" : text(query.category, "Category", 40);
-  if (query.category !== undefined && !cropCategories.includes(category)) {
+  if (query.category !== undefined && !storedCropCategories.includes(category)) {
     throw new MarketplaceInputError("Invalid crop category.");
   }
 
   const baseFilter = {};
   const joinedFilter = {};
-  if (category) (crops ? baseFilter : joinedFilter)[crops ? "category" : "crop.category"] = category;
+  if (category) (crops ? baseFilter : joinedFilter)[crops ? "category" : "crop.category"] = cropCategoryFilter(category);
   if (search) {
     const literal = new RegExp(escaped(search), "i");
     if (crops) baseFilter.$or = [{ name: literal }, { slug: literal }, { category: literal }];
     else joinedFilter.$or = [
-      { "crop.name": literal }, { "crop.slug": literal }, { "crop.category": literal },
+      { title: literal }, { "crop.name": literal }, { "crop.slug": literal }, { "crop.category": literal },
       { "farm.farmName": literal }, { district: literal }, { slug: literal },
     ];
   }
@@ -88,6 +88,12 @@ export function parseMarketplaceQuery(query, { crops = false } = {}) {
       ...(minPrice !== undefined ? { $gte: minPrice } : {}),
       ...(maxPrice !== undefined ? { $lte: maxPrice } : {}),
     };
+  }
+  if (query.inStock !== undefined && !["0", "1", "true", "false"].includes(query.inStock)) {
+    throw new MarketplaceInputError("Invalid in-stock filter.");
+  }
+  if (["1", "true"].includes(query.inStock)) {
+    baseFilter.availableQuantityGrams = { $gt: 0 };
   }
   const sort = query.sort ?? "upcoming";
   if (typeof sort !== "string" || !Object.hasOwn(sortOptions, sort)) throw new MarketplaceInputError("Invalid marketplace sort.");

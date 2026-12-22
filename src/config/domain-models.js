@@ -1,3 +1,6 @@
+import { storedCropCategories } from "./crop-categories.js";
+export { cropCategories } from "./crop-categories.js";
+
 export const COLLECTIONS = Object.freeze({
   crops: "crops",
   operators: "operator_profiles",
@@ -6,9 +9,9 @@ export const COLLECTIONS = Object.freeze({
   payments: "payments",
   paymentCheckouts: "payment_checkouts",
   refunds: "refunds",
+  reviews: "reviews",
 });
 
-export const cropCategories = Object.freeze(["Vegetables", "Fruits", "Grains & pulses"]);
 export const cropStatuses = Object.freeze(["draft", "active", "archived"]);
 export const operatorStatuses = Object.freeze(["pending", "verified", "rejected"]);
 export const batchStatuses = Object.freeze(["draft", "open", "closed", "harvested", "dispatched", "delivered", "cancelled"]);
@@ -50,7 +53,8 @@ const cropSchema = documentSchema(
   {
     slug,
     name: text(120),
-    category: { enum: cropCategories },
+    category: { enum: storedCropCategories },
+    season: text(160),
     description: text(3000),
     imageUrl: { bsonType: "string", maxLength: 2048, pattern: "^(?:https://|/[^/])\\S+$" },
     status: { enum: cropStatuses },
@@ -81,6 +85,8 @@ const batchSchema = documentSchema(
     operatorId: accountId,
     district: text(80),
     expectedHarvestAt: date,
+    title: text(160),
+    imageUrl: { bsonType: "string", maxLength: 2048, pattern: "^(?:https://|/[^/])\\S+$" },
     totalQuantityGrams: integer(1),
     availableQuantityGrams: integer(),
     minimumOrderGrams: integer(1),
@@ -170,6 +176,19 @@ const refundSchema = documentSchema(
   },
 );
 
+const reviewSchema = documentSchema(
+  ["orderId", "batchId", "operatorId", "buyerId", "rating", "comment"],
+  {
+    orderId: objectId,
+    batchId: objectId,
+    operatorId: accountId,
+    buyerId: accountId,
+    buyerName: text(120),
+    rating: { ...integer(1), maximum: 5 },
+    comment: text(500),
+  },
+);
+
 export const domainModels = [
   {
     name: COLLECTIONS.crops,
@@ -254,6 +273,15 @@ export const domainModels = [
       },
       { key: { orderId: 1, createdAt: -1 }, name: "refund_order_created_idx" },
       { key: { status: 1, createdAt: -1 }, name: "refund_status_created_idx" },
+    ],
+  },
+  {
+    name: COLLECTIONS.reviews,
+    validator: { $jsonSchema: reviewSchema },
+    indexes: [
+      { key: { orderId: 1 }, name: "review_order_uidx", unique: true },
+      { key: { batchId: 1, createdAt: -1 }, name: "review_batch_created_idx" },
+      { key: { buyerId: 1, createdAt: -1 }, name: "review_buyer_created_idx" },
     ],
   },
 ];

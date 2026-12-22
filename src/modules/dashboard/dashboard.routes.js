@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { COLLECTIONS } from "../../config/domain-models.js";
+import { legacyCropCategories } from "../../config/crop-categories.js";
 
 const activeStatuses = ["confirmed", "awaiting_harvest", "ready_for_collection", "out_for_delivery"];
 const purchasedStatuses = [...activeStatuses, "completed"];
@@ -54,8 +55,11 @@ async function revenueChart(db, scope) {
     ...paymentsFor(scope),
     { $match: { "payment.status": "succeeded" } },
     { $lookup: { from: COLLECTIONS.crops, localField: "cropId", foreignField: "_id", as: "crop" } },
+    { $set: { category: { $ifNull: [{ $first: "$crop.category" }, "Other"] } } },
     { $group: {
-      _id: { $ifNull: [{ $first: "$crop.category" }, "Other"] },
+      _id: { $switch: { branches: Object.entries(legacyCropCategories).map(([previous, category]) => ({
+        case: { $eq: ["$category", previous] }, then: category,
+      })), default: "$category" } },
       amountMinor: { $sum: "$payment.amountMinor" },
     } },
     { $project: { _id: 0, label: "$_id", amountMinor: 1 } },

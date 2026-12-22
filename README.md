@@ -67,9 +67,9 @@ All routes below require an active administrator JWT.
 | `GET /api/admin/crops/:id` | Read a crop and its batch count. |
 | `POST /api/admin/crops` | Create a crop, defaulting to draft status. |
 | `PATCH /api/admin/crops/:id` | Update only the provided crop fields. |
-| `DELETE /api/admin/crops/:id` | Archive the crop while preserving harvest and order references. Repeated requests are safe. |
+| `DELETE /api/admin/crops/:id` | Permanently delete an unused crop. Crops with linked harvests or order history can only be archived. |
 
-Create requests require `name`, `category` (use one of the marketplace categories), and `description`. A lowercase hyphen-separated `slug` is generated from the name if omitted; provide a slug explicitly when a name cannot be converted. Optional `status` values are `draft`, `active`, and `archived`. Optional `imageUrl` accepts HTTPS URLs or local asset paths. Set it to `null` or an empty string to remove it. Names can be edited without changing their existing slugs; duplicate slugs return HTTP 409. Archived crops can be restored by updating their status. List search matches literal text in names and slugs, with a maximum page size of 50.
+Create requests require `name`, `category`, and `description`. The categories are Fruit, Vegetable, Rice & Grain, Fish, Honey & Dairy, and Spice. Existing category names are accepted and normalized. Optional `season` describes the growing season. A lowercase hyphen-separated `slug` is generated from the name if omitted; provide a slug explicitly when a name cannot be converted. Optional `status` values are `draft`, `active`, and `archived`. Optional `imageUrl` accepts HTTPS URLs or local asset paths. Set `imageUrl` or `season` to `null` or an empty string to remove it. Names can be edited without changing their existing slugs; duplicate slugs return HTTP 409. Archive or restore crops by updating their status. List search matches literal text in names and slugs, with a maximum page size of 50.
 
 ## Farm operator applications and review
 
@@ -99,8 +99,11 @@ These endpoints require a current verified farm operator JWT. Each operator can 
 | `GET /api/operator/batches/:id` | Read an owned batch and linked crop. |
 | `POST /api/operator/batches` | Create an owned draft or open listing for an active crop. |
 | `PATCH /api/operator/batches/:id` | Update an owned batch using its current `expectedUpdatedAt` ISO timestamp. |
+| `DELETE /api/operator/batches/:id` | Delete an owned batch without active reservations or fulfilled orders. |
 
-New batches require `cropId`, `expectedHarvestAt` (an ISO date), `totalQuantityGrams` and `priceMinorPerKg` (positive safe integers). Optional `description` can be cleared with `null`. The server assigns the listing slug, operator, verified farm district, BDT currency and initial available quantity. Status defaults to draft. A stale edit returns HTTP 409.
+New batches require `cropId`, `expectedHarvestAt` (an ISO date), `totalQuantityGrams` and `priceMinorPerKg` (positive safe integers). The editor also collects the listing title and growing district, with backward-compatible defaults from the selected crop and verified farm. The optional batch `imageUrl` overrides the crop photo. Optional `description` and `imageUrl` can be cleared with `null`. The server assigns the listing slug, operator, BDT currency and initial available quantity. The editor defaults to open, and the API continues to support draft batches. A stale edit returns HTTP 409.
+
+The catalog details migration expands the existing crop and harvest validators without rewriting existing records. Run `node src/config/migrate-catalog-details.js` with a database account authorized for `collMod` via `MONGODB_MIGRATION_URI`, or update those two validators in Atlas Data Explorer. The migration checks the previous validator and is safe to retry.
 
 Draft batches can open or cancel. Open batches can close, mark harvested or cancel, and closed batches can reopen, mark harvested or cancel. Harvested and cancelled batches are terminal. Opening requires an active crop and an expected harvest date that has not passed in Bangladesh. Only draft batches may change crop. Crop, price and harvest date changes are blocked once reservations or orders exist. Inventory edits preserve the quantity already reserved, and cancellations require existing reservations and active orders to be resolved. Transactional writes prevent conflicting edits from overwriting one another.
 
@@ -114,9 +117,9 @@ The following read-only endpoints are available without a session or JWT.
 | `GET /api/marketplace/harvests` | List published harvests with search, filters, sorting, pagination and available district choices. |
 | `GET /api/marketplace/harvests/:slug` | Read the same public fields for one published harvest. |
 
-Harvest listings require open status, positive available stock, an upcoming or current harvest date in Bangladesh, an active crop, a verified farm profile, and a current verified operator account. Closed, cancelled, sold-out, archived or revoked listings return no public detail. Public data includes the crop's public fields, farm name, district, quantity in grams and price in paisa per kg; private account and review information is omitted.
+Harvest listings require open status, positive available stock, an upcoming or current harvest date in Bangladesh, an active crop, a verified farm profile, and a current verified operator account. Closed, cancelled, sold-out, archived or revoked listings return no public detail. Public data includes the listing title and image, crop details and season, farm and operator names, district, total and available quantity in grams, and price in paisa per kg; private account and review information is omitted.
 
-Use `q` to search literal crop, farm or district text, `category`, `district`, `cropId`, `minPriceMinor` and `maxPriceMinor` for filters, and `sort` equal to `upcoming`, `low`, `high` or `newest`. Pages start at 1, with a default limit of 12 and maximum of 50. Responses use `Cache-Control: no-store` to reflect current publication and stock.
+Use `q` to search literal crop, farm or district text, `category`, `district`, `cropId`, `minPriceMinor` and `maxPriceMinor` for filters, and `sort` equal to `upcoming`, `low`, `high` or `newest`. Pages start at 1. Harvest lists default to 9 per page, crop lists default to 12, and both support a maximum of 50. Responses use `Cache-Control: no-store` to reflect current publication and stock.
 
 ## Buyer preorders and stock reservations
 

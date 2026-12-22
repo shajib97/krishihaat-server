@@ -1,5 +1,7 @@
 import { ObjectId } from "mongodb";
 import { batchStatuses } from "../../config/domain-models.js";
+import { districts } from "../account/profile.js";
+import { CropInputError, readImageUrl } from "../crops/crop-validation.js";
 
 export class BatchInputError extends Error {
   constructor(message, status = 400) {
@@ -8,7 +10,7 @@ export class BatchInputError extends Error {
   }
 }
 
-const writableFields = ["cropId", "expectedHarvestAt", "totalQuantityGrams", "priceMinorPerKg", "minimumOrderGrams", "deliveryFeeMinor", "description", "status"];
+const writableFields = ["cropId", "title", "imageUrl", "district", "expectedHarvestAt", "totalQuantityGrams", "priceMinorPerKg", "minimumOrderGrams", "deliveryFeeMinor", "description", "status"];
 
 export function parseBatchId(value, label = "Batch ID") {
   if (typeof value !== "string" || !/^[a-f0-9]{24}$/i.test(value)) {
@@ -54,6 +56,20 @@ export function parseBatchBody(body, { partial = false } = {}) {
   }
   const values = {};
   if (!partial || Object.hasOwn(body, "cropId")) values.cropId = parseBatchId(body.cropId, "Crop ID");
+  if (Object.hasOwn(body, "title")) {
+    if (typeof body.title !== "string" || !body.title.trim() || body.title.trim().length > 160 || /[\x00-\x1f\x7f]/.test(body.title)) {
+      throw new BatchInputError("Enter a harvest title of up to 160 characters.");
+    }
+    values.title = body.title.trim();
+  }
+  if (Object.hasOwn(body, "district")) {
+    if (!districts.includes(body.district)) throw new BatchInputError("Select a Bangladesh district.");
+    values.district = body.district;
+  }
+  if (Object.hasOwn(body, "imageUrl")) {
+    try { values.imageUrl = readImageUrl(body.imageUrl); }
+    catch (error) { if (error instanceof CropInputError) throw new BatchInputError(error.message); throw error; }
+  }
   if (!partial || Object.hasOwn(body, "expectedHarvestAt")) values.expectedHarvestAt = dateValue(body.expectedHarvestAt, "Expected harvest date");
   if (!partial || Object.hasOwn(body, "totalQuantityGrams")) values.totalQuantityGrams = wholeNumber(body.totalQuantityGrams, "Total quantity in grams");
   if (!partial || Object.hasOwn(body, "priceMinorPerKg")) values.priceMinorPerKg = wholeNumber(body.priceMinorPerKg, "Price per kilogram in paisa");
