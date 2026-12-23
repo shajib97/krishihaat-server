@@ -4,7 +4,7 @@ import { createGeminiGenerator, AssistantError } from "../src/modules/ai/gemini.
 import { readGeminiConfig } from "../src/config/env.js";
 
 const config = { apiKey: "test-credential-only", model: "gemini-3.1-flash-lite" };
-const input = { role: "buyer", question: "Find tomatoes", listings: [{ slug: "fresh-tomatoes" }] };
+const input = { role: "user", question: "Find tomatoes", listings: [{ id: "6b29115ff15991d586869f33" }] };
 
 test("Gemini configuration is optional and server-only", () => {
   assert.equal(readGeminiConfig({}), null);
@@ -22,11 +22,11 @@ test("Gemini sends scoped marketplace context and parses structured answers", as
     assert.equal(body.store, false);
     assert.equal(body.model, config.model);
     assert.match(body.system_instruction, /KrishiHaat/);
-    assert.deepEqual(JSON.parse(body.input), { role: input.role, question: input.question, publishedHarvests: input.listings });
+    assert.deepEqual(JSON.parse(body.input), { role: input.role, question: input.question, openBatches: input.listings });
     return Response.json({ steps: [{ type: "model_output", content: [{ type: "text",
-      text: JSON.stringify({ answer: "Fresh tomatoes are available.", recommendedSlugs: ["fresh-tomatoes"] }) }] }] });
+      text: JSON.stringify({ answer: "Fresh tomatoes are available.", recommendedIds: ["6b29115ff15991d586869f33"] }) }] }] });
   });
-  assert.deepEqual(await generate(input), { answer: "Fresh tomatoes are available.", recommendedSlugs: ["fresh-tomatoes"] });
+  assert.deepEqual(await generate(input), { answer: "Fresh tomatoes are available.", recommendedIds: ["6b29115ff15991d586869f33"] });
 });
 
 test("Gemini errors are bounded and do not expose provider details", async () => {

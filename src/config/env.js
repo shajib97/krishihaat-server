@@ -1,6 +1,14 @@
-import { readPaymentConfig } from "../modules/payments/payment-config.js";
-
 export class ConfigurationError extends Error {}
+
+// SSLCommerz sandbox. Its success/fail/cancel URLs point at this server (SERVER_URL),
+// which must be the deployed API address in production, not localhost.
+export function readPaymentConfig(env, port) {
+  const serverUrl = new URL(env.SERVER_URL || "http://localhost:" + port).origin;
+  const ssl = env.SSLCOMMERZ_STORE_ID && env.SSLCOMMERZ_STORE_PASSWORD
+    ? { storeId: env.SSLCOMMERZ_STORE_ID.trim(), storePassword: env.SSLCOMMERZ_STORE_PASSWORD.trim() }
+    : null;
+  return { ssl, serverUrl };
+}
 
 function readEmailConfig(env, trustedOrigins, clientUrl) {
   const configured = [env.SMTP_HOST, env.SMTP_USER, env.SMTP_PASSWORD, env.EMAIL_FROM].some(Boolean);
@@ -82,7 +90,7 @@ export function readConfig(env = process.env) {
     transactions: env.MONGODB_TRANSACTIONS !== "false",
     trustProxy: env.AUTH_TRUST_PROXY === "true",
     email: readEmailConfig(env, trustedOrigins, clientUrl),
-    payment: readPaymentConfig(env, trustedOrigins, clientUrl),
+    payment: readPaymentConfig(env, port),
     google: readGoogleConfig(env),
     assistant: readGeminiConfig(env),
   };

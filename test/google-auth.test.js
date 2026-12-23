@@ -25,7 +25,7 @@ test("Google OAuth initiates only with a trusted frontend callback", {
   }, email: { ...configured.email, requireVerification: false } };
   const { client, db } = await connectDatabase(config);
   const auth = createAuth({ client, db, config, sendEmail: null });
-  const server = createApp({ auth, db, googleEnabled: true, trustedOrigins: config.trustedOrigins, trustProxy: true }).listen(0, "127.0.0.1");
+  const server = createApp({ auth, authDb: db, googleEnabled: true, trustedOrigins: config.trustedOrigins, trustProxy: true }).listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = "http://127.0.0.1:" + server.address().port;
   const origin = new URL(config.clientUrl);

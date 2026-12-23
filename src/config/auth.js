@@ -4,22 +4,33 @@ import { jwt } from "better-auth/plugins";
 import { APIError } from "better-auth/api";
 import { JWT_AUDIENCE, JWT_ISSUER, JWT_LIFETIME_SECONDS, JWT_TOKEN_USE } from "./jwt.js";
 import { createAuthEmailCallbacks, createEmailSender } from "./email.js";
-import { normalizeProfileFields, normalizeProfileImage, ProfileInputError } from "../modules/account/profile.js";
-import { normalizeDisplayName } from "../modules/account/account.js";
+import { AppError } from "../utils/AppError.js";
+import { district, phone, text } from "../utils/validate.js";
+import { displayName, profileImage } from "../modules/user/user.service.js";
 
-function validatedName(value) {
-  const name = normalizeDisplayName(value);
-  if (!name) throw new APIError("BAD_REQUEST", { message: "Enter a valid name of up to 100 characters." });
-  return name;
-}
-
-function validatedProfile(user) {
+function asAuthError(fn) {
   try {
-    return { ...normalizeProfileFields(user), ...(Object.hasOwn(user, "image") ? { image: normalizeProfileImage(user.image ?? null) } : {}) };
+    return fn();
   } catch (error) {
-    if (error instanceof ProfileInputError) throw new APIError("BAD_REQUEST", { message: error.message });
+    if (error instanceof AppError) throw new APIError("BAD_REQUEST", { message: error.message });
     throw error;
   }
+}
+
+function validatedName(value) {
+  return asAuthError(() => displayName(value));
+}
+
+// Profile fields sent at register (or by BetterAuth's own update-user call).
+function validatedProfile(user) {
+  return asAuthError(() => {
+    const result = {};
+    if (Object.hasOwn(user, "phone")) result.phone = phone(user.phone, { required: false }) ?? null;
+    if (Object.hasOwn(user, "district")) result.district = district(user.district, "District", { required: false }) ?? null;
+    if (Object.hasOwn(user, "farmName")) result.farmName = text(user.farmName, "Farm name", { max: 160, required: false }) ?? null;
+    if (Object.hasOwn(user, "image")) result.image = profileImage(user.image ?? null);
+    return result;
+  });
 }
 export function createAuth({ client, db, config, sendEmail = createEmailSender(config.email) }) {
   const email = sendEmail ? createAuthEmailCallbacks(sendEmail, config.email?.publicUrl || config.clientUrl) : null;
@@ -53,7 +64,7 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
     },
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
+      minPasswordLength: 6,
       maxPasswordLength: 128,
       autoSignIn: true,
       requireEmailVerification: config.email?.requireVerification === true,
@@ -85,8 +96,8 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
           definePayload: ({ user, session }) => ({
             tokenUse: JWT_TOKEN_USE,
             sid: session.id,
+            email: user.email,
             role: user.role,
-            operatorVerified: user.operatorVerified === true,
           }),
         },
       }),
@@ -114,18 +125,15 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
         district: { type: "string", required: false },
         address: { type: "string", required: false, input: false },
         farmName: { type: "string", required: false },
-        requestedRole: {
-          type: ["buyer", "operator"],
-          required: false,
-          defaultValue: "buyer",
-        },
+        // Register form's Account Type. Only "operator" is honoured; anything else saves 'user'.
+        accountType: { type: "string", required: false },
         role: {
-          type: ["buyer", "operator", "admin"],
+          type: ["user", "operator", "admin"],
           required: true,
-          defaultValue: "buyer",
+          defaultValue: "user",
           input: false,
         },
-        operatorVerified: {
+        isVerified: {
           type: "boolean",
           required: true,
           defaultValue: false,
@@ -136,20 +144,31 @@ export function createAuth({ client, db, config, sendEmail = createEmailSender(c
     databaseHooks: {
       user: {
         create: {
-          before: async (user, context) => ({
-            data: {
-              ...user,
-              name: validatedName(user.name),
-              ...validatedProfile(user),
-              requestedRole: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
-              role: context?.path === "/sign-up/email" && user.requestedRole === "operator" ? "operator" : "buyer",
-              operatorVerified: false,
-            },
-          }),
+          before: async (user, context) => {
+            // Admin can never be chosen. Google sign-ups are always 'user'.
+            const { accountType, ...rest } = user;
+            const role = context?.path === "/sign-up/email" && accountType === "operator" ? "operator" : "user";
+            const profile = validatedProfile(rest);
+            if (role === "operator" && !profile.farmName) {
+              throw new APIError("BAD_REQUEST", { message: "Farm / Group Name is required for operators." });
+            }
+            return {
+              data: {
+                ...rest,
+                name: validatedName(rest.name),
+                ...profile,
+                ...(role === "operator" ? {} : { farmName: null }),
+                role,
+                isVerified: false,
+              },
+            };
+          },
         },
         update: {
           before: async (user) => {
-            return { data: { ...user, ...validatedProfile(user), ...(user.name === undefined ? {} : { name: validatedName(user.name) }) } };
+            // Role, verification and account type are never changed through BetterAuth.
+            const { role: _role, isVerified: _verified, accountType: _type, ...rest } = user;
+            return { data: { ...rest, ...validatedProfile(rest), ...(rest.name === undefined ? {} : { name: validatedName(rest.name) }) } };
           },
         },
       },

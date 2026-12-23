@@ -1,28 +1,35 @@
 import express from "express";
 import cors from "cors";
-import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
-import { createAccessRouter } from "./modules/access/access.routes.js";
-import { createMarketplaceRouter } from "./modules/marketplace/marketplace.routes.js";
-
-import { createPaymentGateways } from "./modules/payments/payment-providers.js";
-import { createPaymentService } from "./modules/payments/payment-service.js";
-import { createPaymentCallbackRouter, stripeWebhookHandler } from "./modules/payments/payment.routes.js";
+import { toNodeHandler } from "better-auth/node";
+import userRoutes from "./modules/user/user.route.js";
+import cropRoutes from "./modules/crop/crop.route.js";
+import batchRoutes from "./modules/batch/batch.route.js";
+import orderRoutes from "./modules/order/order.route.js";
+import paymentRoutes from "./modules/payment/payment.route.js";
+import statsRoutes from "./modules/stats/stats.route.js";
+import aiRoutes from "./modules/ai/ai.route.js";
+import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 
 export function createApp({
-  auth,
-  db,
+  auth = null,
+  authDb = null,
   trustedOrigins = [process.env.CLIENT_URL || "http://localhost:3000"],
   trustProxy = false,
   googleEnabled = false,
-  assistantConfig = null,
-  assistantGenerator,
-  paymentConfig = { provider: null, origin: trustedOrigins[0] },
-  paymentGateways = createPaymentGateways(paymentConfig),
+  paymentGateway = null,
+  serverUrl = "http://localhost:5000",
+  ai = null,
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
   if (trustProxy) app.set("trust proxy", "loopback");
 
+  // Shared services for controllers and middlewares.
+  Object.assign(app.locals, { auth, authDb, paymentGateway, serverUrl, clientUrl: trustedOrigins[0], ai });
+
+  // CORS: only the trusted client origins (add the production domain in CLIENT_URL / CLIENT_ORIGINS).
+  // SSLCommerz posts its callbacks from its own origin, so those routes allow any origin.
+  app.use("/api/payment", cors({ origin: true }));
   app.use(cors({
     origin: (origin, callback) => callback(null, !origin || trustedOrigins.includes(origin)),
     credentials: true,
@@ -30,63 +37,36 @@ export function createApp({
 
   app.get("/api/auth/options", (_req, res) => {
     res.set("Cache-Control", "no-store");
-    return res.json({ success: true, google: Boolean(auth && googleEnabled) });
+    res.json({ success: true, google: Boolean(auth && googleEnabled) });
   });
 
-  // Better Auth reads the original request stream before Express parses JSON.
+  // BetterAuth reads the raw request before Express parses JSON.
   if (auth) {
     const handleAuth = toNodeHandler(auth);
     app.all("/api/auth/{*splat}", (req, res) => {
-      // Express resolves the IP using the configured, trusted proxy boundary.
       req.headers["x-krishi-client-ip"] = req.ip || req.socket.remoteAddress || "";
       res.set("Cache-Control", "no-store");
       return handleAuth(req, res);
     });
   } else {
-    app.all("/api/auth/{*splat}", (_req, res) => {
-      res.status(503).json({ success: false, message: "Authentication service is unavailable" });
-    });
+    app.all("/api/auth/{*splat}", (_req, res) => res.status(503).json({ success: false, message: "Authentication service is unavailable" }));
   }
 
-  const paymentService = db ? createPaymentService({ db, config: paymentConfig, gateways: paymentGateways }) : null;
-  if (paymentService && paymentConfig.stripe?.webhookSecret) {
-    app.post("/api/payments/stripe/webhook", express.raw({ type: "application/json", limit: "100kb" }),
-      stripeWebhookHandler({ service: paymentService, config: paymentConfig }));
-  }
-  app.use(express.json());
+  app.use(express.json({ limit: "200kb" }));
   app.use(express.urlencoded({ extended: false }));
 
-  app.get("/api/health", (_req, res) => {
-    res.status(200).json({ success: true, message: "KrishiHaat API is running" });
-  });
+  app.get("/", (_req, res) => res.json({ success: true, message: "KrishiHaat API" }));
+  app.get("/api/health", (_req, res) => res.json({ success: true, message: "KrishiHaat API is running" }));
 
-  app.get("/api/me", async (req, res) => {
-    res.set("Cache-Control", "no-store");
-    if (!auth) return res.status(503).json({ success: false, message: "Authentication service is unavailable" });
-
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session) return res.status(401).json({ success: false, message: "Authentication required" });
-    return res.json({ success: true, user: session.user });
-  });
-
-  if (db) app.use("/api/marketplace", createMarketplaceRouter({ db }));
-  if (paymentService) app.use("/api/payments", createPaymentCallbackRouter({ service: paymentService, config: paymentConfig }));
-
-  if (auth && db) {
-    app.use("/api", createAccessRouter({ auth, db, paymentService, paymentConfig, assistantConfig, assistantGenerator }));
+  // Feature modules (Module 57 pattern): route → controller → service → Mongoose model.
+  for (const routes of [userRoutes, cropRoutes, batchRoutes, orderRoutes, paymentRoutes, statsRoutes, aiRoutes]) {
+    app.use("/api", routes);
   }
 
-  app.use((_req, res) => {
-    res.status(404).json({ success: false, message: "Route not found" });
-  });
-
-  app.use((error, _req, res, _next) => {
-    console.error("API request failed:", error.name);
-    res.status(500).json({ success: false, message: "Something went wrong" });
-  });
-
+  app.use(notFoundHandler);
+  app.use(errorHandler);
   return app;
 }
 
-// Allows the existing health test to run without an external database.
+// Lets the health test run without a database.
 export default createApp();
