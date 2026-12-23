@@ -7,7 +7,23 @@ Express 5 API with Mongoose, BetterAuth (email/password, Google, email verificat
 1. `npm ci`
 2. Copy `.env.example` to `.env` and fill in `MONGODB_URI`, `BETTER_AUTH_SECRET` (32+ random characters), `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD` and `GEMINI_API_KEY`. Google OAuth and SMTP are optional.
 3. Set `CLIENT_URL` (and `CLIENT_ORIGINS` if there is more than one frontend origin) for CORS, and `SERVER_URL` to this API's public URL (SSLCommerz callbacks go there).
-4. `npm run seed` resets the demo data (see the root README for the accounts), then `npm run dev`.
+4. `npm run seed` resets the demo data, then `npm run dev`.
+
+## Demo accounts
+
+All demo accounts are created by `npm run seed` in `krishihaat-server`.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| **Admin** | `admin@krishihaat.com` | `Admin@1234` |
+| **Admin** | `admin2@krishihaat.com` | `Admin2@1234` |
+| Operator (verified) | `rangan-farm@krishihaat.example.com` | `Farm@1234` |
+| Operator (verified) | `demo-farm@krishihaat.example.com` | `Farm@1234` |
+| Operator (waiting for verification) | `pending-farm@krishihaat.example.com` | `Farm@1234` |
+| User | `buyer@krishihaat.example.com` | `Buyer@1234` |
+| User | `buyer2@krishihaat.example.com` | `Buyer@1234` |
+
+The seed rebuilds the 5 domain collections with 10 crops (one inactive), 12 batches (open, sold out, dispatched, delivered and cancelled), paid orders with VALID payment records, failed and cancelled payment attempts, and reviews on delivered orders.
 
 ## Structure
 

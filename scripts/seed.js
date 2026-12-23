@@ -3,7 +3,6 @@
 // updates the demo accounts in BetterAuth's users collection.
 import "dotenv/config";
 import mongoose from "mongoose";
-import { hashPassword } from "better-auth/crypto";
 import { ObjectId } from "mongodb";
 import { connectDatabase, domainModels } from "../src/config/database.js";
 import { readConfig } from "../src/config/env.js";
@@ -12,6 +11,7 @@ import { Batch } from "../src/modules/batch/batch.model.js";
 import { Order } from "../src/modules/order/order.model.js";
 import { Payment } from "../src/modules/payment/payment.model.js";
 import { orderTotal } from "../src/modules/order/order.service.js";
+import { ensureUser } from "./ensure-user.js";
 
 const DAY = 86400000;
 const future = (days) => new Date(Date.now() + days * DAY);
@@ -19,27 +19,6 @@ const past = (days) => new Date(Date.now() - days * DAY);
 
 // Collections from the earlier data design are removed so exactly 5 remain.
 const legacyCollections = ["harvest_batches", "operator_profiles", "payment_checkouts", "refunds", "reviews"];
-
-async function ensureUser(db, { email, name, role, password, isVerified = false, phone, district, address, farmName = null }) {
-  const users = db.collection("user");
-  const now = new Date();
-  let user = await users.findOne({ email });
-  if (!user) {
-    const _id = new ObjectId();
-    user = { _id, name, email, emailVerified: true, image: null, createdAt: now, updatedAt: now };
-    await users.insertOne(user);
-    await db.collection("account").insertOne({
-      _id: new ObjectId(), accountId: _id.toString(), providerId: "credential", userId: _id,
-      password: await hashPassword(password), createdAt: now, updatedAt: now,
-    });
-    console.log("Created user:", email);
-  }
-  await users.updateOne({ _id: user._id }, {
-    $set: { name, role, isVerified, phone, district, address, farmName, emailVerified: true, updatedAt: now },
-    $unset: { operatorVerified: "", requestedRole: "", accountType: "" },
-  });
-  return { ...user, name, email, role, isVerified, farmName, district, phone, address };
-}
 
 async function main() {
   const config = readConfig();
@@ -69,6 +48,7 @@ async function main() {
 
     // 3. Demo accounts.
     await ensureUser(db, { email: "admin@krishihaat.com", name: "KrishiHaat Admin", role: "admin", password: "Admin@1234", phone: "+8801700000000", district: "Dhaka" });
+    await ensureUser(db, { email: "admin2@krishihaat.com", name: "KrishiHaat Admin Two", role: "admin", password: "Admin2@1234", phone: "+8801700000001", district: "Chattogram" });
     const padma = await ensureUser(db, {
       email: "rangan-farm@krishihaat.example.com", name: "Rangan Ali", role: "operator", password: "Farm@1234", isVerified: true,
       phone: "+8801711000002", district: "Rajshahi", address: "Padma Bank Road, Rajshahi", farmName: "Padma Green Cooperative",
