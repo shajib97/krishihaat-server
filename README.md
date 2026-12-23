@@ -2,6 +2,8 @@
 
 Express 5 API with Mongoose, BetterAuth (email/password, Google, email verification, JWT plugin), SSLCommerz sandbox payments and Gemini.
 
+**Live site:** https://krishihaat-client-psi.vercel.app · **Live API:** https://krishihaat-server-kappa.vercel.app (both on Vercel)
+
 ## Local setup
 
 1. `npm ci`
@@ -24,6 +26,10 @@ All demo accounts are created by `npm run seed` in `krishihaat-server`.
 | User | `buyer2@krishihaat.example.com` | `Buyer@1234` |
 
 The seed rebuilds the 5 domain collections with 10 crops (one inactive), 12 batches (open, sold out, dispatched, delivered and cancelled), paid orders with VALID payment records, failed and cancelled payment attempts, and reviews on delivered orders.
+
+## Deploying on Vercel
+
+`api/index.js` is the Vercel function: `vercel.json` sends every path to it, and it builds the Express app once per warm instance (see `src/bootstrap.js`, shared with `src/server.js`). Set the same keys as `.env` in the Vercel project, plus `CLIENT_URL` and `AUTH_PUBLIC_URL` (the live client) and `SERVER_URL` (this API's live URL, used for the SSLCommerz callbacks). MongoDB Atlas must allow connections from anywhere (`0.0.0.0/0`), because Vercel has no fixed IPs. Run `npm run seed` once against the production database to create the indexes and demo data.
 
 ## Structure
 
